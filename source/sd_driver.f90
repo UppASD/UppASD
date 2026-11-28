@@ -1123,9 +1123,18 @@ contains
 #endif
       use Damping
       use SpinTorques, only : btorque, stt
-      use InputData, only : gpu_mode
+      use InputData, only : gpu_mode, Natom, Mensemble, hfield, do_bpulse, sitenatomfld
+      use FieldData, only : external_field, sitefld
+      use SystemData, only : anumb
+      use CalculateFields, only : calc_external_fields
 
       ! Common stuff
+
+      ! The static applied field of the measurement phase (hfield, and the site fields of
+      ! sitefld), as sd_mphase computes it before its loop. Without this call the GPU runs with the external field
+      ! left by the initial phase (iphfield, or zero), so that hfield is silently ignored on the GPU.
+      call calc_external_fields(Natom,Mensemble,hfield,anumb,external_field,     &
+         do_bpulse,sitefld,sitenatomfld)
 
       ! Copy core fortran data needed by CPP and CUDA solver to local cpp class
       !!! TEMPORARY COMMENTED OUT
