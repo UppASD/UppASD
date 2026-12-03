@@ -984,6 +984,7 @@ contains
       use MetaTypes
        use Polarization
        use HamiltonianData
+      use CalculateFields, only : calc_external_fields
 
       ! Common stuff
       integer :: whichsim !< Type of simulation, 0 - SD, 1 -MC
@@ -999,6 +1000,11 @@ contains
          write(*,'(1x,a)') 'Warning: negative GPU restart step reset to zero.'
          rstep = 0
       endif
+
+      ! Match CPU measurement-phase setup before the Fortran arrays are copied
+      ! into the GPU lattice. Without this, the device sees zero static field.
+      call calc_external_fields(Natom,Mensemble,hfield,anumb,external_field, &
+         do_bpulse,sitefld,sitenatomfld)
 
       if (do_spintemp=='Y') then
          ntmp=nstep/spintemp_step+2

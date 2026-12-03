@@ -7,7 +7,7 @@
   },
   "cases": [
     {"name": "bcc_scalar", "fixture": "tests/bccFe_cuda"},
-    {"name": "sc_dm_uniaxial", "fixture": "tests/SCsurf", "overrides": {"Initmag": "3", "do_sc": "N", "skyno": "N", "do_meminfo": "0", "hfield": "0.0 0.0 0.12"}},
+    {"name": "sc_dm_uniaxial", "fixture": "tests/SCsurf", "gpu_overrides": {"do_gpu_measurements": "Y"}, "overrides": {"Initmag": "3", "do_sc": "N", "skyno": "N", "do_meminfo": "0", "hfield": "0.0 0.0 0.12"}},
     {"name": "kagome_tensor", "fixture": "tests/kagome_cuda"},
     {"name": "feco_unreduced", "fixture": "tests/FeCo_cuda", "overrides": {"do_reduced": "N"}},
     {"name": "feco_reduced", "fixture": "tests/FeCo_cuda", "overrides": {"do_reduced": "Y"}},
@@ -28,6 +28,7 @@
      "overrides": {"mode": "M", "temp": "50.0", "mcnstep": "50000", "ene_step": "10", "do_gpu_mc": "Y"}},
     {"name": "single_spin_zeeman_energy", "fixture": "tests/dipole_validation/wp5_e2e", "steps": 1, "compare": ["energy"],
      "cpu_overrides": {"do_gpu_llg": "N"},
+     "gpu_overrides": {"do_gpu_measurements": "Y"},
      "overrides": {"mode": "S", "do_dip": "0", "do_gpu_mc": "N", "hfield": "0.0 0.0 0.12", "plotenergy": "1"}}
   ]
 }
