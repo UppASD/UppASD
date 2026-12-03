@@ -358,10 +358,10 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
     {
         assert(*FortranData::skyno_step > 0 && *FortranData::skyno_buff > 0);
 
-        skyno_buff_gpu.Allocate(*FortranData::skyno_buff);
+        skyno_buff_gpu.Allocate(*FortranData::skyno_buff + 1);
         skyno_buff_gpu.zeros();
 
-        skyno_buff_cpu.AllocateHost(*FortranData::skyno_buff);
+        skyno_buff_cpu.AllocateHost(*FortranData::skyno_buff + 1);
         skyno_buff_cpu.zeros();
 
         skyno_iter.AllocateHost(*FortranData::skyno_buff);
@@ -767,21 +767,24 @@ void GpuMeasurement::measureBinderCumulant(std::size_t mstep)
 
 void GpuMeasurement::measureSkyrmionNumber(std::size_t mstep)
 {
+    const size_t stats_index = *FortranData::skyno_buff;
+
     if (do_skyno == SkyrmionMethod::BruteForce)
     {
         mm::grad_moments<<<skyno_kernel_blocks, skyno_kernel_threads, 0, workStream>>>(
-                gpuLattice.emomM, dxyz_vec, dxyz_atom, dxyz_list, grad_mom
+                gpuLattice.emom, dxyz_vec, dxyz_atom, dxyz_list, grad_mom
         );
 
 
         size_t smem = mm::nwarps(skyno_kernel_threads) * sizeof(real);
         mm::pontryagin_no_partial<<<skyno_kernel_blocks, skyno_kernel_threads, smem, workStream>>>(
-                gpuLattice.emomM, grad_mom, skyno_partial_buff.data()
+                gpuLattice.emom, grad_mom, skyno_partial_buff.data()
         );
 
         smem = skyno_kernel_threads.x * sizeof(real);
         mm::pontryagin_no_finalize<<<1, skyno_kernel_threads, smem, workStream>>>(
-                skyno_partial_buff.data(), skyno_kernel_blocks.x, M, skyno_count + 1, skyno_buff_gpu.data()[skyno_count]
+                skyno_partial_buff.data(), skyno_kernel_blocks.x, M, NA,
+                skyno_buff_gpu.data()[stats_index], skyno_buff_gpu.data()[skyno_count]
         );
     }
 
@@ -794,7 +797,8 @@ void GpuMeasurement::measureSkyrmionNumber(std::size_t mstep)
 
         smem = skyno_kernel_threads.x * sizeof(real);
         mm::pontryagin_tri_finalize<<<1, skyno_kernel_threads, smem, workStream>>>(
-                skyno_partial_buff.data(), skyno_kernel_blocks.x, M, skyno_count + 1, skyno_buff_gpu.data()[skyno_count]
+                skyno_partial_buff.data(), skyno_kernel_blocks.x, NA, M,
+                skyno_buff_gpu.data()[stats_index], skyno_buff_gpu.data()[skyno_count]
         );
     }
 
@@ -958,7 +962,7 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
                 skyno_count
         );
 
-        skyno_buff_gpu.zeros_async(workStream);
+        // Keep the extra final slot: it holds cumulative Welford statistics.
         skyno_buff_cpu.zeros();
         skyno_iter.zeros();
         skyno_count = 0;
