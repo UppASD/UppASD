@@ -20,6 +20,8 @@
     {"name": "bcc_mc", "fixture": "tests/bccFe_cuda", "steps": 100, "compare": [], "restart_finite": true,
      "overrides": {"mode": "M", "mcnstep": "100", "do_gpu_mc": "Y"}},
     {"name": "single_spin_mc_uniaxial_easy_axis", "fixture": "tests/gpu_single_spin_uniaxial", "steps": 1000, "compare": [], "minimum_abs_mz": 0.99,
-     "overrides": {"mode": "M", "mcnstep": "1000", "do_gpu_mc": "Y"}}
+     "overrides": {"mode": "M", "mcnstep": "1000", "do_gpu_mc": "Y"}},
+    {"name": "single_spin_zeeman_energy", "fixture": "tests/gpu_single_spin_uniaxial", "steps": 1,
+     "overrides": {"mode": "S", "hfield": "0.0 0.0 0.12", "plotenergy": "1"}}
   ]
 }

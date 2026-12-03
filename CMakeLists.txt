@@ -1152,6 +1152,15 @@ if(BUILD_TESTING)
          TIMEOUT 120
          ENVIRONMENT "OMP_NUM_THREADS=1")
 
+      add_test(NAME gpu-energy-column-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-energy-column-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
       # Explicit performance harness.  It is a build target rather than a
       # CTest because timings are hardware-dependent and are recorded by WP9
       # sweep jobs, not used as pass/fail correctness expectations.
