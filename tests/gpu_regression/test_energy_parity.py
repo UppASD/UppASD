@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,9 +13,13 @@ import sys
 def visible_device() -> bool:
     for tool, args in (("nvidia-smi", ["-L"]), ("rocminfo", [])):
         executable = shutil.which(tool)
-        if executable and subprocess.run([executable, *args], stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL, timeout=10).returncode == 0:
-            return True
+        if executable:
+            result = subprocess.run([executable, *args], capture_output=True, timeout=10, text=True)
+            if result.returncode == 0:
+                if tool == "nvidia-smi" and any(line.startswith("GPU ") for line in result.stdout.splitlines()):
+                    return True
+                if tool == "rocminfo" and re.search(r"\bName:\s*gfx[0-9a-f]+", result.stdout, re.IGNORECASE):
+                    return True
     return False
 
 
