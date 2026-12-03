@@ -921,6 +921,12 @@ if(BUILD_TESTING)
    target_link_libraries(biqdm_energy_tests PRIVATE ${UppASD_LIB})
    add_test(NAME biqdm-energy COMMAND biqdm_energy_tests)
 
+   add_executable(skyrmion_unit_vector_tests tests/hamiltonian/test_skyrmion_unit_vectors.f90)
+   set_target_properties(skyrmion_unit_vector_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/skyrmion_unit_vector_tests)
+   target_link_libraries(skyrmion_unit_vector_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME skyrmion-unit-vectors COMMAND skyrmion_unit_vector_tests)
+
    # CPU-HAM-01A: the canonical production field path must produce identical
    # fields with energy enabled/disabled, while the energy reduction is gated.
    add_executable(field_energy_contract_tests
