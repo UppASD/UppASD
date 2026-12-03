@@ -350,6 +350,10 @@ contains
       Navrgcum=0
       ! Perform nstep simulation steps
       ! Observe that Fortran cannot handle a regular do loop if nstep changes dynamically
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative restart step reset to zero.'
+         rstep = 0
+      endif
       mstep=rstep+1
       !------------------------------------------------------------------------------
       ! If KMC is turned on calculate the initial rate
@@ -715,6 +719,10 @@ contains
       Navrgcum=0
       ! Perform nstep simulation steps
       ! Observe that Fortran cannot handle a regular do loop if nstep changes dynamically
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative restart step reset to zero.'
+         rstep = 0
+      endif
       mstep=rstep+1
 
       do while (mstep.LE.rstep+nstep) !+1
