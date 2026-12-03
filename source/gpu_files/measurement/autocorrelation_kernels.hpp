@@ -13,7 +13,7 @@ __inline__ __device__
 void warpReduceScalar(real &sum) {
     
     #pragma unroll
-    for (unsigned int offset = warpSize / 2; offset > 0; offset >>= 1) {
+    for (unsigned int offset = WARPSIZE / 2; offset > 0; offset >>= 1) {
 #if defined (CUDA_V)        
 #if CUDA_VERSION < 9000
         real shfl = __shfl_down(sum, offset);
