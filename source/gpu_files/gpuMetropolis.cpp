@@ -90,8 +90,10 @@ __global__ void MCSweep(GpuTensor<GPU_RAND_STATE, 2> d_state, GpuTensor<real, 2>
             const real newProjection = xNew * ex + yNew * ey + zNew * ez;
             const real oldProjection2 = oldProjection * oldProjection;
             const real newProjection2 = newProjection * newProjection;
-            anisotropyDelta = kaniso(0, nInd) * (newProjection2 - oldProjection2) +
-                              kaniso(1, nInd) * (newProjection2 * newProjection2 - oldProjection2 * oldProjection2);
+            const real projection2Delta = newProjection2 - oldProjection2;
+            const real projection4Delta = newProjection2 * newProjection2 - oldProjection2 * oldProjection2;
+            anisotropyDelta = kaniso(0, nInd) * projection2Delta +
+                              kaniso(1, nInd) * ((real)2.0 * projection2Delta - projection4Delta);
         }
         // eneff deliberately excludes anisotropy in GPU-MC.  The on-site term above
         // matches MonteCarlo/montecarlo_common.f90 exactly, rather than linearizing it.
