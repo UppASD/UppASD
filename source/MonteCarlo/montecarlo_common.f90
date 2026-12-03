@@ -560,20 +560,18 @@ contains
       ! SA interaction
       if (do_sa==1) then
          do j=1,ham%salistsize(iflip_h)
-            e_c=e_c+ham%sa_vect(1,j,iflip_h)*(emomM(2,iflip,k)*emomM(3,ham%salist(j,iflip),k)+ &
-               emom(3,iflip,k)*emomM(2,ham%salist(j,iflip),k))+ &
+            e_c=e_c-ham%sa_vect(1,j,iflip_h)*(emomM(2,iflip,k)*emomM(3,ham%salist(j,iflip),k)+ &
+               emomM(3,iflip,k)*emomM(2,ham%salist(j,iflip),k))- &
                ham%sa_vect(2,j,iflip_h)*(emomM(3,iflip,k)*emomM(1,ham%salist(j,iflip),k)+ &
-               emomM(1,iflip,k)*emomM(3,ham%salist(j,iflip),k))+ &
-               ham%sa_vect(3,j,iflip_h)*(emom(1,iflip,k)*emomM(2,ham%salist(j,iflip),k)+ &
+               emomM(1,iflip,k)*emomM(3,ham%salist(j,iflip),k))- &
+               ham%sa_vect(3,j,iflip_h)*(emomM(1,iflip,k)*emomM(2,ham%salist(j,iflip),k)+ &
                emomM(2,iflip,k)*emomM(1,ham%salist(j,iflip),k))
-            e_c = -e_c
-            e_t=e_t+ham%sa_vect(1,j,iflip_h)*(trialmom(2)*emomM(3,ham%salist(j,iflip),k)+ &
-               trialmom(3)*emomM(2,ham%salist(j,iflip),k))+ &
+            e_t=e_t-ham%sa_vect(1,j,iflip_h)*(trialmom(2)*emomM(3,ham%salist(j,iflip),k)+ &
+               trialmom(3)*emomM(2,ham%salist(j,iflip),k))- &
                ham%sa_vect(2,j,iflip_h)*(trialmom(3)*emomM(1,ham%salist(j,iflip),k)+ &
-               trialmom(1)*emomM(3,ham%salist(j,iflip),k))+ &
+               trialmom(1)*emomM(3,ham%salist(j,iflip),k))- &
                ham%sa_vect(3,j,iflip_h)*(trialmom(1)*emomM(2,ham%salist(j,iflip),k)+ &
                trialmom(2)*emomM(1,ham%salist(j,iflip),k))
-            e_t = -e_t
 
          end do
       end if
