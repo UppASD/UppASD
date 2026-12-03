@@ -42,9 +42,14 @@ def main() -> int:
         for case_index, (shape, basis) in enumerate(CASES):
             seed = 6200 + case_index
             cpu_fields, cpu_energy = layout.write_case(root, binary, shape, basis, 3, seed)
-            gpu_fields, gpu_energy = layout.write_case(
+            gpu_fields, _ = layout.write_case(
                 root, binary, shape, basis, 0, seed,
                 gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="N", macro_block=(1, 1, 1))
+            energy_root = root / "gpu-energy"
+            energy_root.mkdir(exist_ok=True)
+            _, gpu_energy = layout.write_case(
+                energy_root, binary, shape, basis, 0, seed,
+                gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="Y", macro_block=(1, 1, 1))
             field_scale = max(abs(value) for vector in cpu_fields for value in vector)
             field_error = max(abs(a - b) for va, vb in zip(cpu_fields, gpu_fields)
                               for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)
