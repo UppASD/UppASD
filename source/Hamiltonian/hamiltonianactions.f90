@@ -516,6 +516,8 @@ contains
       real(dblprec) :: factor
 
       select case(term)
+      case(HAM_TERM_CHIRALITY)
+         factor=1.0_dblprec/3.0_dblprec
       case(HAM_TERM_BQ,HAM_TERM_RING)
          factor=0.25_dblprec
       case(HAM_TERM_EXTERNAL)

@@ -905,6 +905,13 @@ if(BUILD_TESTING)
    target_link_libraries(sa_dimer_energy_tests PRIVATE ${UppASD_LIB})
    add_test(NAME sa-dimer-energy COMMAND sa_dimer_energy_tests)
 
+   # Scalar chirality field/energy consistency on a periodic three-spin triangle.
+   add_executable(chirality_energy_tests tests/hamiltonian/test_chirality_energy.f90)
+   set_target_properties(chirality_energy_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/chirality_energy_tests)
+   target_link_libraries(chirality_energy_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME chirality-energy COMMAND chirality_energy_tests)
+
    # CPU-HAM-01A: the canonical production field path must produce identical
    # fields with energy enabled/disabled, while the energy reduction is gated.
    add_executable(field_energy_contract_tests
