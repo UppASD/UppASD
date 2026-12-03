@@ -1143,6 +1143,15 @@ if(BUILD_TESTING)
       set_tests_properties(dipole-open-fft-layout
          PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole")
 
+      add_test(NAME dipole-cpu-gpu-open-fft-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_gpu_open_fft_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(dipole-cpu-gpu-open-fft-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
       # Explicit performance harness.  It is a build target rather than a
       # CTest because timings are hardware-dependent and are recorded by WP9
       # sweep jobs, not used as pass/fail correctness expectations.

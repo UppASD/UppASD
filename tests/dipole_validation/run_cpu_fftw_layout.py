@@ -45,7 +45,9 @@ def moments(natom: int, seed: int) -> str:
 
 
 def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int,
-               mode: int, seed: int) -> tuple[list[tuple[float, float, float]], float]:
+               mode: int, seed: int, *, gpu_mode: str = "OFF", do_gpu: str = "N",
+               gpu_measurements: str = "N",
+               macro_block: tuple[int, int, int] | None = None) -> tuple[list[tuple[float, float, float]], float]:
     name = "{}x{}x{}_b{}_d{}".format(*shape, basis, mode)
     case = root / name
     shutil.copytree(FIXTURE, case)
@@ -57,11 +59,11 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
         "BC": "0 0 0",
         "alat": "1.0d-9",
         "do_dip": str(mode),
-        "do_gpu": "N",
-        "do_gpu_measurements": "N",
+        "do_gpu": do_gpu,
+        "do_gpu_measurements": gpu_measurements,
         "do_gpu_correlations": "N",
         "do_gpu_convolution": "N",
-        "gpu_dipole_mode": "OFF",
+        "gpu_dipole_mode": gpu_mode,
         "Initmag": "4",
         "restartfile": "./startmom",
         "do_mom_legacy": "N",
@@ -79,6 +81,11 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
     }
     for key, value in updates.items():
         text = set_record(text, key, value)
+    if macro_block:
+        text = set_record(text, "do_macro_cells", "Y")
+        text = set_record(text, "block_size_x", str(macro_block[0]))
+        text = set_record(text, "block_size_y", str(macro_block[1]))
+        text = set_record(text, "block_size_z", str(macro_block[2]))
     (case / "inpsd.dat").write_text(text)
     if basis == 1:
         position_rows = ["1 1 0.0 0.0 0.0"]

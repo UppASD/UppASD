@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Compare CPU FFTW do_dip=3 with the production GPU OPEN_FFT operator."""
+from __future__ import annotations
+
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import run_cpu_fftw_layout as layout
+
+
+CASES = (((6, 4, 2), 2), ((4, 6, 4), 2))
+
+
+def gpu_available() -> bool:
+    for tool, args in (("nvidia-smi", ["-L"]), ("rocminfo", [])):
+        executable = shutil.which(tool)
+        if executable:
+            result = subprocess.run([executable, *args], stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=10)
+            if result.returncode == 0:
+                return True
+    return False
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    binary = parser.parse_args().binary.resolve()
+    if not gpu_available():
+        print("SKIP: no visible CUDA or HIP device")
+        return 77
+
+    with tempfile.TemporaryDirectory(prefix="uppasd-cpu-gpu-open-fft-parity-") as temporary:
+        root = Path(temporary)
+        for case_index, (shape, basis) in enumerate(CASES):
+            seed = 6200 + case_index
+            cpu_fields, cpu_energy = layout.write_case(root, binary, shape, basis, 3, seed)
+            gpu_fields, gpu_energy = layout.write_case(
+                root, binary, shape, basis, 0, seed,
+                gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="Y", macro_block=(1, 1, 1))
+            field_scale = max(abs(value) for vector in cpu_fields for value in vector)
+            field_error = max(abs(a - b) for va, vb in zip(cpu_fields, gpu_fields)
+                              for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)
+            energy_error = abs(cpu_energy - gpu_energy) / max(abs(cpu_energy), 1.0e-300)
+            print(f"{shape} NA={basis}: field rel={field_error:.3e}, energy rel={energy_error:.3e}")
+            if field_error >= 1.0e-7 or energy_error >= 1.0e-7:
+                raise AssertionError("CPU do_dip=3 and GPU OPEN_FFT disagree")
+    print("PASS CPU do_dip=3 vs GPU OPEN_FFT parity")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
