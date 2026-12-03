@@ -979,6 +979,15 @@ if(BUILD_TESTING)
    add_test(NAME dipole-open-fft-oracle
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_open_fft_oracle.py -v)
 
+   if(USE_FFTW)
+      add_test(NAME dipole-cpu-fftw-layout
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
+                 --binary ${TestBinary})
+      set_tests_properties(dipole-cpu-fftw-layout PROPERTIES
+         TIMEOUT 10
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+   endif()
+
    add_executable(dipole_open_host_tests
       ${CMAKE_SOURCE_DIR}/source/gpu_files/dipoleOpenKernel.cpp
       ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_host_open_dipole_kernel.cpp)

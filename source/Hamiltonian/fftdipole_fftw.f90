@@ -169,12 +169,12 @@ contains
       enddo
       ! Store the data in a 1D unpadded real array
       !$omp parallel do default(shared), private(I0,I1,I2,I3,ii,jj)
-      do I1=0,N1-1
+      do I3=0,N3-1
          do I2=0,N2-1
-            do I3=0,N3-1
+            do I1=0,N1-1
                do I0=1,NA
-                  ii=I0+I3*NA+I2*N3*NA+I1*N2*N3*NA
-                  jj=1+I3+I2*N3_pad+I1*N2_pad*N3_pad
+                  ii=I0+I1*NA+I2*N1*NA+I3*N1*N2*NA
+                  jj=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
                   bfield(1:3,ii,1:Mensemble)=real(bfield_ifft(1:3,I0,jj,1:Mensemble))
                enddo
             enddo
@@ -373,7 +373,7 @@ contains
       complex(C_DOUBLE_COMPLEX), dimension(:,:,:), allocatable :: tmp
 
       ! Allocate temporal arrays for the calculation of the FFT of the dipole matrix
-      allocate(tmp(N1_pad,N2_pad,N2_pad),stat=i_stat)
+      allocate(tmp(N1_pad,N2_pad,N3_pad),stat=i_stat)
       call memocc(i_stat,product(shape(tmp))*kind(tmp),'tmp','dipole_matrix_transform')
       tmp=(0.0_dblprec,0.0_dblprec)
 
