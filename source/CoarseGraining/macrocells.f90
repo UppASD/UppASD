@@ -57,6 +57,28 @@ module macrocells
 
 contains
 
+   ! Rebuild the legacy CPU macro-dipole moments from the current atomistic
+   ! state before a field evaluation.  Predictor/corrector integrators update
+   ! emomM between field calls, so relying only on the end-of-step refresh
+   ! leaves the corrector field one state behind.
+   subroutine refresh_macro_mom_if_needed(do_dip,Natom,Mensemble,mmom,emom,emomM)
+
+      implicit none
+
+      integer, intent(in) :: do_dip
+      integer, intent(in) :: Natom
+      integer, intent(in) :: Mensemble
+      real(dblprec), dimension(Natom,Mensemble), intent(in) :: mmom
+      real(dblprec), dimension(3,Natom,Mensemble), intent(in) :: emom
+      real(dblprec), dimension(3,Natom,Mensemble), intent(in) :: emomM
+
+      if (do_dip==2) then
+         call calc_macro_mom(Natom,Num_macro,Mensemble,max_num_atom_macro_cell,  &
+            macro_nlistsize,macro_atom_nlist,mmom,emom,emomM,mmom_macro,emom_macro,emomM_macro)
+      end if
+
+   end subroutine refresh_macro_mom_if_needed
+
    !----------------------------------------------------------------------------
    ! SUBROUTINE: init_macrocell
    !

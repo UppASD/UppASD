@@ -986,6 +986,12 @@ if(BUILD_TESTING)
       set_tests_properties(dipole-cpu-fftw-layout PROPERTIES
          TIMEOUT 10
          ENVIRONMENT "OMP_NUM_THREADS=1")
+      add_test(NAME dipole-cpu-macro-trajectory
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_macro_trajectory.py
+            --binary $<TARGET_FILE:sd.f95>)
+      set_tests_properties(dipole-cpu-macro-trajectory PROPERTIES
+         TIMEOUT 10
+         ENVIRONMENT "OMP_NUM_THREADS=1")
    endif()
 
    add_executable(dipole_open_host_tests

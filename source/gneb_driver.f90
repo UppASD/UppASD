@@ -343,6 +343,7 @@ contains
 
       call timing(0,'Hamiltonian   ','ON')
       ! Calculate effective fields at each image
+      call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
       call effective_field(Natom,Mensemble,1,Natom,emomM,mmom,    &
          external_field,tef,beff,beff1,beff2,denergy,Num_macro,cell_index,emomM_macro,&
          macro_nlistsize,NA,N1,N2,N3)

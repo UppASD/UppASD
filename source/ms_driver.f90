@@ -138,6 +138,7 @@ contains
             call timing(0,'Initial       ','OF')
             call timing(0,'Hamiltonian   ','ON')
             
+              call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
               call effective_field(Natom,Mensemble,1,Natom,emomM,   &
                mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
                Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -189,6 +190,7 @@ contains
                   call timing(0,'Hamiltonian   ','ON')
                   
 
+                     call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
                      call effective_field(Natom,Mensemble,1,Natom,emomM,   &
                mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
                Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -448,6 +450,7 @@ contains
          ! Apply Hamiltonian to obtain effective field
          
 
+             call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
              call effective_field(Natom,Mensemble,1,Natom,emomM,   &
                mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
                Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -507,6 +510,7 @@ contains
                !---------------------------------------------------------------------
                !! End of the induced moments treatment
                !---------------------------------------------------------------------
+               call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
                call effective_field(Natom,Mensemble,1,Natom,emomM,   &
                mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
                Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)

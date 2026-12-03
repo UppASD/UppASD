@@ -131,6 +131,7 @@ contains
                endif
             endif
             ! Apply Hamiltonian to obtain effective field
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call timing(0,'Initial       ','OF')
             call timing(0,'Hamiltonian   ','ON')
             call effective_field(Natom,Mensemble,1,Natom, &
@@ -160,6 +161,7 @@ contains
                if(ipSDEalgh==1.or.ipSDEalgh==4.or.ipSDEalgh==5.or.ipSDEalgh==6.or.ipSDEalgh==7.or.ipSDEalgh==11) then
 
                   ! Apply Hamiltonian to obtain effective field
+                  call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
                   call timing(0,'Evolution     ','OF')
                   call timing(0,'Hamiltonian   ','ON')
                   call effective_field(Natom,Mensemble,1,Natom, &
@@ -325,6 +327,7 @@ contains
       ! Calculate the effective field before the simulation starts, if fields are to be printed
       if (do_prn_beff=='Y') then
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,   &
             mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
             Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -470,6 +473,7 @@ contains
          end if
 
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,   &
             mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
             Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -514,6 +518,7 @@ contains
             !---------------------------------------------------------------------
             !! End of the induced moments treatment
             !---------------------------------------------------------------------
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,  &
                emomM,mmom,external_field,time_external_field,     &
                beff,beff1,beff2,  &
@@ -768,6 +773,7 @@ contains
          !   beff=beff1+beff2
          !else
 
+          call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
           call effective_field_lite(Natom,Mensemble,1,Natom,ham_inp%do_jtensor,      &
       ham_inp%do_anisotropy,ham_inp%exc_inter,ham_inp%do_dm,ham_inp%do_pd,ham_inp%do_biqdm,ham_inp%do_bq,ham_inp%do_chir,ham_inp%do_dip,emomM,mmom, &
       external_field,time_external_field,beff,beff1,beff2,ham_inp%mult_axis,totenergy,NA,N1,N2,N3)
@@ -811,6 +817,7 @@ contains
                !! End of the induced moments treatment
                !---------------------------------------------------------------------
             !call effective_field_lite(Natom,Mensemble,1,Natom,emomM,mmom,external_field,beff,beff1,beff2,totenergy,NA,N1,N2,N3)
+          call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
           call effective_field_lite(Natom,Mensemble,1,Natom,ham_inp%do_jtensor,      &
       ham_inp%do_anisotropy,ham_inp%exc_inter,ham_inp%do_dm,ham_inp%do_pd,ham_inp%do_biqdm,ham_inp%do_bq,ham_inp%do_chir,ham_inp%do_dip,emomM,mmom, &
       external_field,time_external_field,beff,beff1,beff2,ham_inp%mult_axis,totenergy,NA,N1,N2,N3)
@@ -1109,6 +1116,7 @@ contains
       ipstep = 1
       do while(ipstep.LE.niter)
 
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom, &
             emomM,mmom,external_field,time_external_field,beff,beff1,    &
             beff2,      &
@@ -1127,6 +1135,7 @@ contains
 
          if(sd_alg==1.or.sd_alg==4.or.sd_alg==5.or.sd_alg==6.or.sd_alg==7.or.sd_alg==11) then
 
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom, &
                emomM,mmom,external_field,                   &
                time_external_field,beff,beff1,beff2,denergy,Num_macro,        &
