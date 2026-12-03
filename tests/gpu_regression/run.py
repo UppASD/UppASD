@@ -72,6 +72,8 @@ def set_input_value(text: str, key: str, value: str, before_key: str | None = No
 def prepare_run(case: dict, defaults: dict, gpu: bool, destination: Path) -> None:
     fixture = ROOT / case["fixture"]
     shutil.copytree(fixture, destination)
+    for relative_path, contents in case.get("file_overrides", {}).items():
+        (destination / relative_path).write_text(contents)
     # Fixtures may contain checked-in outputs.  Remove comparison targets so a
     # successful run cannot be validated against stale data it failed to write.
     for pattern in ("restart.*.out", "totenergy.*.out"):
@@ -252,6 +254,32 @@ def assert_finite_restart(case: dict, directory: Path) -> Difference:
     return Difference("finite restart", 0.0, 0.0, len(values))
 
 
+def assert_statistical_energy(case: dict, cpu_dir: Path, gpu_dir: Path) -> Difference:
+    """Compare sampled mean E_tot when CPU and GPU MC use independent RNGs."""
+    specification = case["statistical_energy"]
+    burn_fraction = float(specification.get("burn_fraction", 0.2))
+    minimum_samples = int(specification.get("minimum_samples", 100))
+    tolerance = float(specification.get("max_abs_mean_delta_mry", 0.02))
+
+    def samples(directory: Path) -> list[float]:
+        path = single_file(directory, "totenergy.*.out", case["name"])
+        rows = energy_rows_by_iteration(path, case["name"])
+        values = [row[0] for step in sorted(rows) for row in rows[step]]
+        if len(values) < minimum_samples:
+            raise AssertionError(f"{case['name']}: only {len(values)} energy samples in {path}, "
+                                 f"need {minimum_samples}")
+        return values[int(len(values) * burn_fraction):]
+
+    cpu_values, gpu_values = samples(cpu_dir), samples(gpu_dir)
+    cpu_mean = sum(cpu_values) / len(cpu_values)
+    gpu_mean = sum(gpu_values) / len(gpu_values)
+    difference = abs(cpu_mean - gpu_mean)
+    if difference > tolerance:
+        raise AssertionError(f"{case['name']}: CPU/GPU mean E_tot differs by {difference:.6g} mRy "
+                             f"(CPU={cpu_mean:.6g}, GPU={gpu_mean:.6g}, limit={tolerance:.6g})")
+    return Difference("statistical mean E_tot (mRy)", difference, 0.0, min(len(cpu_values), len(gpu_values)))
+
+
 def main() -> int:
     args = parse_args()
     defaults, cases = load_cases(args.cases)
@@ -285,6 +313,8 @@ def main() -> int:
                     diffs.extend((assert_easy_axis(case, cpu_dir), assert_easy_axis(case, gpu_dir)))
                 if case.get("restart_finite"):
                     diffs.extend((assert_finite_restart(case, cpu_dir), assert_finite_restart(case, gpu_dir)))
+                if case.get("statistical_energy"):
+                    diffs.append(assert_statistical_energy(case, cpu_dir, gpu_dir))
                 summary = "; ".join(f"{d.label}: n={d.count}, abs={d.max_abs:.2e}, rel={d.max_rel:.2e}" for d in diffs)
                 print(f"PASS {case['name']}: {summary}")
             except Exception as error:  # Keep running so a GPU session gets a complete table.

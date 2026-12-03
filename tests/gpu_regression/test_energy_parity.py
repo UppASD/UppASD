@@ -33,6 +33,7 @@ def main() -> int:
     runner = Path(__file__).with_name("run.py")
     result = subprocess.run([sys.executable, str(runner), "--binary", str(binary),
                              "--case", "single_spin_zeeman_energy",
+                             "--case", "single_spin_mc_uniaxial_k2",
                              "--case", "sc_dm_uniaxial"], check=False)
     return result.returncode
 
