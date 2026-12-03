@@ -483,6 +483,10 @@ contains
       endif
       ! Setup the dipole-dipole interactions
       if (ham_inp%do_dip>0) then
+         if (BC1=='P'.or.BC2=='P'.or.BC3=='P') then
+            write(*,'(a)') 'WARNING: CPU do_dip finite-sample sums ignore periodic boundary conditions.'
+            write(*,'(a)') '         For periodic GPU spin dynamics, use gpu_dipole_mode EWALD3D_FFT.'
+         endif
          call dipole_setup(NA,N1,N2,N3,Natom,ham_inp%do_dip,Num_macro,Mensemble,            &
             max_num_atom_macro_cell,macro_nlistsize,macro_atom_nlist,alat,C1,C2,C3, &
             Bas,coord,simid,read_dipole,print_dip_tensor,qdip_files,ham%Qdip,ham%Qdip_macro)

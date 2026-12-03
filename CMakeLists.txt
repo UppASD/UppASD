@@ -979,6 +979,13 @@ if(BUILD_TESTING)
    add_test(NAME dipole-open-fft-oracle
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_open_fft_oracle.py -v)
 
+   add_test(NAME dipole-periodic-cpu-warning
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_periodic_cpu_warning.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-periodic-cpu-warning PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
    if(USE_FFTW)
       add_test(NAME dipole-cpu-fftw-layout
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
