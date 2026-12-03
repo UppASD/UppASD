@@ -64,6 +64,13 @@ void GpuSimulation::GpuSDSimulation::SDiphase(GpuSimulation& gpuSim) {
       return;
    }
 
+   if (FortranData::ipnphase == nullptr || *FortranData::ipnphase == 0 || gpuSim.SimParam.ipnphase == 0) {
+      std::fprintf(stderr,
+                   "ERROR: GPU spin-dynamics initial phase requires ip_nphase and the per-phase input arrays.\n"
+                   "The scalar ip_temp/ip_nstep input format is not supported on GPU.\n");
+      std::exit(EXIT_FAILURE);
+   }
+
    // Initiate default parallelization helper
    ParallelizationHelperInstance.initiate(gpuSim.SimParam.N, gpuSim.SimParam.M, gpuSim.SimParam.NH);
    // Timer

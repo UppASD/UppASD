@@ -987,12 +987,20 @@ contains
       cgk_flag = 0
       dummy_mstep = 0
 
-      if (do_gpu_measurements =='Y') then
-         if (do_spintemp=='Y') then
-            ntmp=nstep/spintemp_step
-            call spintemperature(Natom,Mensemble,mstep,ntmp,simid,emomM,beff,0)
-         end if
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative GPU restart step reset to zero.'
+         rstep = 0
+      endif
 
+      if (do_spintemp=='Y') then
+         ntmp=nstep/spintemp_step+2
+         call spintemperature(Natom,Mensemble,mstep,ntmp,simid,emomM,beff,0)
+         if (do_gpu_measurements /= 'Y') then
+            write(*,'(1x,a)') 'Warning: do_spintemp Y is enabled without GPU measurements; spin-temperature samples may be unavailable.'
+         endif
+      endif
+
+      if (do_gpu_measurements =='Y') then
          if (do_pol=='Y') then
             call init_polarization(Natom,Mensemble,ham%max_no_neigh,ham%nlist,coord,1)
          end if
@@ -1017,6 +1025,7 @@ contains
          call gpuSim_initiateMatrices(0)
          call gpuSim_gpuRunSimulation(whichsim, whichphase, gpu_mc_bf);
          call gpuSim_release();
+      mstep = rstep+nstep+1
 
       !else if (do_gpu==2) then     !C/C++
       !   call cMdSim_initiateConstants() ! calls mdSimulation.cpp to copy initial constants from fortrandata.hpp

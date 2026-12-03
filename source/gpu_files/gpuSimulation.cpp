@@ -19,6 +19,7 @@
 #include "measurement/gpuMeasurement.hpp"
 #include "correlations/gpuCorrelations.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -98,14 +99,18 @@ void GpuSimulation::initiateConstants() {
     SimParam.gpu_dipole_tol = FortranData::gpu_dipole_tol ?
        static_cast<double>(*FortranData::gpu_dipole_tol) : 1.0e-10;
     SimParam.ipmcnphase = *FortranData::ipmcnphase;
-    SimParam.ipnphase = *FortranData::ipnphase;
-    if(SimParam.ipnphase == 0) SimParam.ipnphase = 1;
+    SimParam.ipnphase = FortranData::ipnphase ? *FortranData::ipnphase : 0;
     if(SimParam.ipmcnphase == 0) SimParam.ipmcnphase = 1;
     SimParam.mcnstep = *FortranData::mcnstep;
    // printf("cpp = %i, fortr = %i",  SimParam.ipnphase , *FortranData::ipnphase );
     // Constants 
     SimParam.stt = *FortranData::stt;
-    SimParam.rstep = *FortranData::rstep;
+    // rstep is a signed Fortran integer, although the legacy bridge stores its
+    // address as unsigned. Read its representation as signed before widening.
+    std::int32_t signedRstep = 0;
+    if (FortranData::rstep)
+        std::memcpy(&signedRstep, FortranData::rstep, sizeof(signedRstep));
+    SimParam.rstep = (signedRstep < 0) ? 0u : static_cast<std::size_t>(signedRstep);
     SimParam.nstep = *FortranData::nstep;
 
     SimParam.delta_t = *FortranData::delta_t;
@@ -251,10 +256,12 @@ void GpuSimulation::initiate_fortran_cpu_matrices() {
     cpuLattice.temperature.set(FortranData::temperature, N);
     cpuLattice.ipTemp.set(FortranData::ipTemp, ipmcnphase);
     cpuLattice.ipmcnstep.set(FortranData::ipmcnstep, ipmcnphase);
-    cpuLattice.ipTemp_array.set(FortranData::ipTemp_array, N, ipnphase);
-    cpuLattice.ipnstep.set(FortranData::ipnstep, ipnphase);
-    cpuLattice.ipdelta_t.set(FortranData::ipdelta_t, ipnphase);
-    cpuLattice.iplambda1.set(FortranData::iplambda1, ipnphase);
+    if (ipnphase > 0) {
+        cpuLattice.ipTemp_array.set(FortranData::ipTemp_array, N, ipnphase);
+        cpuLattice.ipnstep.set(FortranData::ipnstep, ipnphase);
+        cpuLattice.ipdelta_t.set(FortranData::ipdelta_t, ipnphase);
+        cpuLattice.iplambda1.set(FortranData::iplambda1, ipnphase);
+    }
     if(Flags.do_gpu_correlations){
         cpuCorrelations.r_mid.set(FortranData::r_mid, static_cast <long int>(3));
         cpuCorrelations.q.set(FortranData::q, static_cast <long int>(3), nq);
