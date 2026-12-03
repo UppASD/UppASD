@@ -1431,6 +1431,10 @@ contains
       if (.not.ieee_is_finite(gpu_dipole_tol) .or. gpu_dipole_tol <= 0.0_dblprec) then
          error stop 'gpu_dipole_tol must be finite and positive'
       endif
+      if (do_gpu=='Y' .and. ham_inp%do_dip>0 .and. trim(gpu_dipole_mode)=='OFF') then
+         error stop 'GPU runs with do_dip>0 require gpu_dipole_mode EWALD3D_FFT or OPEN_FFT; '// &
+            'legacy dipoles are not evaluated on GPU'
+      endif
       if (trim(gpu_dipole_mode) == 'OFF') return
       if (trim(gpu_dipole_mode) == 'PME3D') then
          error stop 'gpu_dipole_mode PME3D was renamed; use EWALD3D_FFT'

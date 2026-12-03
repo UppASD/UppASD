@@ -986,6 +986,13 @@ if(BUILD_TESTING)
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
+   add_test(NAME dipole-gpu-legacy-rejection
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_gpu_legacy_dipole_rejection.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-gpu-legacy-rejection PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
    if(USE_FFTW)
       add_test(NAME dipole-cpu-fftw-layout
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
