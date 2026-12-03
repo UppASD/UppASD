@@ -18,7 +18,8 @@ from typing import Iterable
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MU_B = 9.2740100783e-24  # J/T, CODATA 2018 exact value used for test metadata
+BASE_FIXTURE = Path(__file__).with_name("wp5_e2e")
+MU_B = 9.274009994e-24  # J/T, matches source/Parameters/constants.f90
 MU0_OVER_4PI = 1.0e-7   # T m / A
 MRY_J = 2.179872325e-21 # UppASD Constants::mry
 
@@ -109,6 +110,14 @@ def write_case(name: str, base: Path, output: Path, shape: tuple[int, int, int],
         "do_prn_beff": "Y",
         "beff_step": "1",
         "beff_buff": "1",
+        # These are finite CPU validation cases; keep the GPU-specific
+        # settings in the shared fixture from selecting a device backend.
+        "do_gpu": "N",
+        "do_gpu_measurements": "N",
+        "do_gpu_correlations": "N",
+        "do_gpu_convolution": "N",
+        "gpu_dipole_mode": "OFF",
+        "alat": "1.0d-9",
     }
     if macro_block:
         records.update({
@@ -119,6 +128,10 @@ def write_case(name: str, base: Path, output: Path, shape: tuple[int, int, int],
         })
     for key, value in records.items():
         text = set_record(text, key, value)
+    # `cell` is a three-line matrix in UppASD input files.
+    text = text.replace(
+        "cell 3.0 0.0 0.0\n     0.0 3.0 0.0\n     0.0 0.0 3.0",
+        "cell 1.0 0.0 0.0\n     0.0 1.0 0.0\n     0.0 0.0 1.0")
     inp.write_text(text)
     (destination / "momfile").write_text(
         f"1 1 1.0 {moment[0]:.17g} {moment[1]:.17g} {moment[2]:.17g}\n"
@@ -153,39 +166,36 @@ def main() -> int:
             raise SystemExit(f"{args.output} exists; pass --force to replace it")
         shutil.rmtree(args.output)
     args.output.mkdir(parents=True)
-    sc3d = ROOT / "tests/SC3d_dipole"
-    sc2d = ROOT / "tests/SC2d_dipole"
-    for base in (sc3d, sc2d):
-        if not (base / "inpsd.dat").is_file():
-            raise SystemExit(f"missing base fixture: {base}")
+    if not (BASE_FIXTURE / "inpsd.dat").is_file():
+        raise SystemExit(f"missing tracked base fixture: {BASE_FIXTURE}")
 
     # All analytic cases explicitly use open boundaries. The brute-force CPU
     # dipole implementation is a finite sum, so leaving PBC in the input here
     # would label a finite reference as a periodic one.
-    write_case("sc3d_single_x", sc3d, args.output, (1, 1, 1), (1.0, 0.0, 0.0),
+    write_case("sc3d_single_x", BASE_FIXTURE, args.output, (1, 1, 1), (1.0, 0.0, 0.0),
                do_dip=1, bc=("0", "0", "0"), simid="d3single")
-    write_case("sc3d_pair_axial_x", sc3d, args.output, (2, 1, 1), (1.0, 0.0, 0.0),
+    write_case("sc3d_pair_axial_x", BASE_FIXTURE, args.output, (2, 1, 1), (1.0, 0.0, 0.0),
                do_dip=1, bc=("0", "0", "0"), simid="d3pairx")
-    write_case("sc3d_pair_transverse_z", sc3d, args.output, (2, 1, 1), (0.0, 0.0, 1.0),
+    write_case("sc3d_pair_transverse_z", BASE_FIXTURE, args.output, (2, 1, 1), (0.0, 0.0, 1.0),
                do_dip=1, bc=("0", "0", "0"), simid="d3pairz")
-    write_case("sc2d_finite_slab_z", sc2d, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
+    write_case("sc2d_finite_slab_z", BASE_FIXTURE, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
                do_dip=1, bc=("0", "0", "0"), simid="d2slabz")
-    write_case("sc2d_finite_slab_x", sc2d, args.output, (4, 4, 1), (1.0, 0.0, 0.0),
+    write_case("sc2d_finite_slab_x", BASE_FIXTURE, args.output, (4, 4, 1), (1.0, 0.0, 0.0),
                do_dip=1, bc=("0", "0", "0"), simid="d2slabx")
 
     # Uniform macro grid: the first CPU/GPU capture baseline.  It uses four
     # full 2x2 cells, so the FFT kernel is translationally invariant.
-    write_case("sc2d_macro_uniform", sc2d, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
+    write_case("sc2d_macro_uniform", BASE_FIXTURE, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
                do_dip=2, bc=("0", "0", "0"), macro_block=(2, 2, 1), analytic=False,
                simid="d2unifrm")
-    write_case("sc2d_macro_uniform_m4", sc2d, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
+    write_case("sc2d_macro_uniform_m4", BASE_FIXTURE, args.output, (4, 4, 1), (0.0, 0.0, 1.0),
                do_dip=2, bc=("0", "0", "0"), macro_block=(2, 2, 1), analytic=False,
                simid="d2unifm4", ensembles=4)
 
     # Partial-edge layout test.  This stays generated even when a local CPU
     # build cannot yet run it: an edge capture is a CV6 gate, not a reason to
     # silently validate only divisible grids.
-    write_case("sc2d_macro_edges", sc2d, args.output, (65, 63, 1), (0.0, 0.0, 1.0),
+    write_case("sc2d_macro_edges", BASE_FIXTURE, args.output, (65, 63, 1), (0.0, 0.0, 1.0),
                do_dip=2, bc=("0", "0", "0"), macro_block=(8, 8, 1), analytic=False,
                simid="d2macro")
     print(f"generated dipole validation cases in {args.output}")
