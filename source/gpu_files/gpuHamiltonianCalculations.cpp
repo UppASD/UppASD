@@ -387,7 +387,8 @@ public:
          // cubic against the Fortran calc_energy convention). Using -0.5 here yielded
          // exactly half the reference anisotropy energy.
          real anisotropy = (ax_en * Sx + ay_en * Sy + az_en * Sz) * (real)-1.0;
-         real external = ext_x * Sx + ext_y * Sy + ext_z * Sz;
+         // Zeeman energy follows the CPU Hamiltonian convention: E_Z = -B_ext . M.
+         real external = -(ext_x * Sx + ext_y * Sy + ext_z * Sz);
          sum_warp_energy(interaction);
          if constexpr (HasDM) sum_warp_energy(dm_energy);
          if constexpr (HasAniso) sum_warp_energy(anisotropy);

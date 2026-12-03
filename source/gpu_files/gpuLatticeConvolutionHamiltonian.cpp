@@ -387,7 +387,8 @@ __global__ void unpack_and_energy(const real* __restrict__ field_real,
          // On-site anisotropy carries no 1/2 double-counting factor (unlike the
          // bilinear exchange/DM term above); match the sparse Heisge energy path.
          aniso_en = (ax_en * Sx + ay_en * Sy + az_en * Sz) * (real)-1.0;
-         external = ex_x * Sx + ex_y * Sy + ex_z * Sz;
+         // Match the CPU Zeeman convention: E_Z = -B_ext . M.
+         external = -(ex_x * Sx + ex_y * Sy + ex_z * Sz);
       }
    }
 
