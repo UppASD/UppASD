@@ -396,10 +396,9 @@ contains
          if (ham%taniso(iflip)==1) then
             tta=sum(emomM(:,iflip,k)*ham%eaniso(:,iflip))
             ! K1*(sin theta)^2
-            totfield(1:3) = totfield(1:3)  &
-               - 2.0_dblprec*ham%kaniso(1,iflip)*tta*ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
                ! Cubic anisotropy
          elseif (ham%taniso(iflip)==2) then
             ! K1*(sin theta)^2
@@ -422,10 +421,9 @@ contains
             tta=sum(emomM(:,iflip,k)*ham%eaniso(:,iflip))
 
             ! K1*(sin theta)^2
-            totfield(1:3) = totfield(1:3)  &
-               - 2.0_dblprec*ham%kaniso(1,iflip)*tta*ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
             ! Cubic anisotropy
             ! K1*(sin theta)^2
             aw1=ham%kaniso(1,iflip)*ham%sb(iflip)
@@ -449,10 +447,9 @@ contains
                tta=sum(emomM(:,iflip,k)*ham%eaniso_diff(:,iflip))
 
                ! K1*(sin theta)^2
-               totfield(1:3) = totfield(1:3)  &
-                  - 2.0_dblprec*ham%kaniso_diff(1,iflip)*tta*ham%eaniso_diff(1:3,iflip) &
-                  ! K2*(sin theta)^4
-                  - 4.0_dblprec*ham%kaniso_diff(2,iflip)*(tta**2)*tta*ham%eaniso_diff(1:3,iflip)
+               totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+                  (ham%kaniso_diff(1,iflip)+2.0_dblprec*ham%kaniso_diff(2,iflip)*(1.0_dblprec-tta**2))* &
+                  ham%eaniso_diff(1:3,iflip)
             ! Cubic anisotropy
             elseif (ham%taniso_diff(iflip)==2) then
                ! K1*(sin theta)^2
@@ -475,10 +472,9 @@ contains
                tta=sum(emomM(:,iflip,k)*ham%eaniso_diff(:,iflip))
 
                ! K1*(sin theta)^2
-               totfield(1:3) = totfield(1:3)  &
-                  - 2.0_dblprec*ham%kaniso_diff(1,iflip)*tta*ham%eaniso_diff(1:3,iflip) &
-                  ! K2*(sin theta)^4
-                  - 4.0_dblprec*ham%kaniso_diff(2,iflip)*(tta**2)*tta*ham%eaniso_diff(1:3,iflip)
+               totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+                  (ham%kaniso_diff(1,iflip)+2.0_dblprec*ham%kaniso_diff(2,iflip)*(1.0_dblprec-tta**2))* &
+                  ham%eaniso_diff(1:3,iflip)
                ! Cubic anisotropy
                ! K1*(sin theta)^2
                aw1=ham%kaniso_diff(1,iflip)*ham%sb_diff(iflip)
@@ -752,11 +748,9 @@ contains
             !!!!!++ Lars rescaled 2.0 and 4.0 to 1.0
             ! K1*(sin theta)^2
             ! Nikos updates Coeffs. These give correct fields
-            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*ham%kaniso(1,iflip)*&
-               tta*ham%eaniso(1:3,iflip) &
-
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
 
             ! Cubic anisotropy
          elseif (ham%taniso(iflip)==2) then
@@ -781,13 +775,9 @@ contains
             ! Uniaxial anisotropy
             tta=(emomM(1,iflip,k)*ham%eaniso(1,iflip)+emomM(2,iflip,k)*ham%eaniso(2,iflip)+emomM(3,iflip,k)*ham%eaniso(3,iflip))
             ! K1*(sin theta)^2
-            befftemp(1:3) = befftemp(1:3)  &
-               - 2.00_dblprec*ham%kaniso(1,iflip)*&
-               tta&
-               *ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-            -4.00_dblprec*ham%kaniso(2,iflip)*&
-               (tta**2)*tta*ham%eaniso(1:3,iflip)
+            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
 
             ! Cubic anisotropy
             ! K1*(sin theta)^2

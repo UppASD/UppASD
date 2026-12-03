@@ -921,6 +921,14 @@ if(BUILD_TESTING)
    target_link_libraries(biqdm_energy_tests PRIVATE ${UppASD_LIB})
    add_test(NAME biqdm-energy COMMAND biqdm_energy_tests)
 
+   # CPU heat-bath fields must use the same K1/K2 derivative as the
+   # canonical onsite energy and production Hamiltonian field.
+   add_executable(uniaxial_k2_mc_field_tests tests/hamiltonian/test_uniaxial_k2_mc_field.f90)
+   set_target_properties(uniaxial_k2_mc_field_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/uniaxial_k2_mc_field_tests)
+   target_link_libraries(uniaxial_k2_mc_field_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME uniaxial-k2-mc-field COMMAND uniaxial_k2_mc_field_tests)
+
    add_executable(skyrmion_unit_vector_tests tests/hamiltonian/test_skyrmion_unit_vectors.f90)
    set_target_properties(skyrmion_unit_vector_tests PROPERTIES
       Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/skyrmion_unit_vector_tests)
