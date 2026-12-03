@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import re
 
 import run_cpu_fftw_layout as layout
 
@@ -17,10 +18,12 @@ def gpu_available() -> bool:
     for tool, args in (("nvidia-smi", ["-L"]), ("rocminfo", [])):
         executable = shutil.which(tool)
         if executable:
-            result = subprocess.run([executable, *args], stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, timeout=10)
+            result = subprocess.run([executable, *args], capture_output=True, timeout=10, text=True)
             if result.returncode == 0:
-                return True
+                if tool == "nvidia-smi" and any(line.startswith("GPU ") for line in result.stdout.splitlines()):
+                    return True
+                if tool == "rocminfo" and re.search(r"\bName:\s*gfx[0-9a-f]+", result.stdout, re.IGNORECASE):
+                    return True
     return False
 
 
@@ -41,7 +44,7 @@ def main() -> int:
             cpu_fields, cpu_energy = layout.write_case(root, binary, shape, basis, 3, seed)
             gpu_fields, gpu_energy = layout.write_case(
                 root, binary, shape, basis, 0, seed,
-                gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="Y", macro_block=(1, 1, 1))
+                gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="N", macro_block=(1, 1, 1))
             field_scale = max(abs(value) for vector in cpu_fields for value in vector)
             field_error = max(abs(a - b) for va, vb in zip(cpu_fields, gpu_fields)
                               for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)

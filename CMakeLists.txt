@@ -1046,7 +1046,7 @@ if(BUILD_TESTING)
          ENVIRONMENT "OMP_NUM_THREADS=1")
       add_test(NAME dipole-cpu-macro-trajectory
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_macro_trajectory.py
-            --binary $<TARGET_FILE:sd.f95>)
+            --binary ${TestBinary})
       set_tests_properties(dipole-cpu-macro-trajectory PROPERTIES
          TIMEOUT 10
          ENVIRONMENT "OMP_NUM_THREADS=1")
@@ -1119,7 +1119,7 @@ if(BUILD_TESTING)
       endif()
       add_test(NAME dipole-gpu-fft-convolution COMMAND dipole_gpu_fft_tests)
       set_tests_properties(dipole-gpu-fft-convolution
-         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole")
+         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole" SKIP_RETURN_CODE 77)
 
       # Test-only OPEN_FFT E2E seam.  It has no production selector, but
       # exercises both the explicit-tensor diagnostics and the production
@@ -1149,7 +1149,7 @@ if(BUILD_TESTING)
       endif()
       add_test(NAME dipole-open-fft-layout COMMAND dipole_open_fft_layout_tests)
       set_tests_properties(dipole-open-fft-layout
-         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole")
+         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole" SKIP_RETURN_CODE 77)
 
       add_test(NAME dipole-cpu-gpu-open-fft-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_gpu_open_fft_parity.py

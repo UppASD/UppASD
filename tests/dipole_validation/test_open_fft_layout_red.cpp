@@ -13,6 +13,16 @@
 #include <string>
 #include <vector>
 
+#if defined(CUDA_V)
+#include <cuda_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT cudaGetDeviceCount
+#define TEST_GPU_SUCCESS cudaSuccess
+#elif defined(HIP_V)
+#include <hip/hip_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT hipGetDeviceCount
+#define TEST_GPU_SUCCESS hipSuccess
+#endif
+
 namespace {
 
 // WP9 established the mixed fp32 FFT/operator budget against an fp64 host
@@ -627,6 +637,14 @@ void runOpenCoarseProductionE2E() {
 }  // namespace
 
 int main() {
+#if defined(CUDA_V) || defined(HIP_V)
+   int device_count = 0;
+   const auto device_status = TEST_GPU_GET_DEVICE_COUNT(&device_count);
+   if(device_status != TEST_GPU_SUCCESS || device_count == 0) {
+      std::puts("SKIP OPEN_FFT layout: no backend device is available");
+      return 77;
+   }
+#endif
    runLayoutAndBatchTests();
    runOpenProductionE2E();
    runOpenCoarseProductionE2E();

@@ -12,6 +12,16 @@
 #include <string>
 #include <vector>
 
+#if defined(CUDA_V)
+#include <cuda_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT cudaGetDeviceCount
+#define TEST_GPU_SUCCESS cudaSuccess
+#elif defined(HIP_V)
+#include <hip/hip_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT hipGetDeviceCount
+#define TEST_GPU_SUCCESS hipSuccess
+#endif
+
 namespace {
 
 constexpr bool fp64_storage = sizeof(real) == sizeof(double);
@@ -946,6 +956,14 @@ void runProductionSliceSuite() {
 } // namespace
 
 int main() {
+#if defined(CUDA_V) || defined(HIP_V)
+   int device_count = 0;
+   const auto device_status = TEST_GPU_GET_DEVICE_COUNT(&device_count);
+   if(device_status != TEST_GPU_SUCCESS || device_count == 0) {
+      std::puts("SKIP GPU dipole FFT convolution: no backend device is available");
+      return 77;
+   }
+#endif
    try {
       runReciprocalHelperRegression();
       runDeltaSuite();
