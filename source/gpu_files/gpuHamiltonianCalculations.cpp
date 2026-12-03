@@ -545,6 +545,11 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
       const int requestedMode = *FortranData::gpu_dipole_mode;
       const bool openFft = requestedMode == openFftMode;
       const char* modeName = openFft ? "OPEN_FFT" : "EWALD3D_FFT";
+      if(openFft && (SimParam.BC1 == 'P' || SimParam.BC2 == 'P' || SimParam.BC3 == 'P')) {
+         std::fprintf(stderr,
+                      "WARNING: GPU OPEN_FFT finite-sample sums ignore periodic boundary conditions.\n"
+                      "         For periodic systems, use gpu_dipole_mode EWALD3D_FFT.\n");
+      }
       // Mirror the Fortran input contract here because this is the last
       // defensive boundary before device allocation and field dispatch.
       if((requestedMode != ewald3dMode && requestedMode != openFftMode) || !FortranData::gpu_dipole_surface ||
