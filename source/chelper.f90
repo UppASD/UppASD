@@ -214,6 +214,19 @@ module Chelper
 
 contains
 
+   ! Reject Hamiltonian terms which are currently omitted by GPU field/energy
+   ! kernels. Called by the common GPU initializer for both SD and MC paths.
+   subroutine fortran_validate_gpu_hamiltonian() bind(C, name="fortran_validate_gpu_hamiltonian")
+      implicit none
+
+      if (ham_inp%do_pd==1 .or. ham_inp%do_bq==1 .or. ham_inp%do_biqdm==1 .or. &
+          ham_inp%do_sa==1 .or. ham_inp%do_chir==1 .or. ham_inp%do_ring==1 .or. &
+          do_lsf=='Y' .or. ind_mom_flag=='Y') then
+         write(*,'(1x,a)') 'ERROR: GPU runs do not support PD, BQ, BIQDM, SA, chirality, ring exchange, LSF, or induced moments.'
+         error stop 'Unsupported Hamiltonian term requested on GPU'
+      endif
+   end subroutine fortran_validate_gpu_hamiltonian
+
    subroutine array_test(A,B,arr)
       implicit none
       integer, intent(in) :: A

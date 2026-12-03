@@ -45,6 +45,10 @@ GpuSimulation::~GpuSimulation() {
 }
 
 void GpuSimulation::initiateConstants() {
+    // Fail before allocating or copying device state if the active Hamiltonian
+    // contains terms that the GPU field and energy kernels do not implement.
+    fortran_validate_gpu_hamiltonian();
+
    //printf("HERE - 0\n");
 
     // Read the Fortran input once per GPU-simulation initialization.  The

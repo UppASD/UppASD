@@ -22,6 +22,7 @@ extern void fortran_do_measurements(const int* mstep, int* do_copy);
 extern void fortran_do_correlations(const int* mstep, int* do_copy);
 extern void fortran_moment_update();
 extern void fortran_flush_measurements(const int* mstep);
+extern void fortran_validate_gpu_hamiltonian();
 extern void fortran_print_correlations();
 extern void fortran_measure_correlations(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const int* mstep);
 extern void fortran_measure_rest(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const int* mstep);
