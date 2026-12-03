@@ -26,7 +26,7 @@ module MonteCarlo
 
    ! public subroutines
    public :: mc_evolve, prn_mcmoments, choose_random_atom_x , allocate_mcdata
-   public :: calculate_efield
+   public :: calculate_efield, calculate_efield_tensor
 
 contains
 
@@ -560,14 +560,14 @@ contains
             szx = emomM(3,iflip,k)*emomM(1,ham%biqdmlist(j,iflip),k)-&
                emomM(1,iflip,k)*emomM(3,ham%biqdmlist(j,iflip),k)
             totfield(1) = totfield(1) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               szx*emomM(3,ham%biqdmlist(j,iflip),k)-&
-               sxy*emomM(2,ham%biqdmlist(j,iflip),k))
+               sxy*emomM(2,ham%biqdmlist(j,iflip),k)-&
+               szx*emomM(3,ham%biqdmlist(j,iflip),k))
             totfield(2) = totfield(2) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               sxy*emomM(1,ham%biqdmlist(j,iflip),k)-&
-               syz*emomM(3,ham%biqdmlist(j,iflip),k))
+               syz*emomM(3,ham%biqdmlist(j,iflip),k)-&
+               sxy*emomM(1,ham%biqdmlist(j,iflip),k))
             totfield(3) = totfield(3) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               syz*emomM(2,ham%biqdmlist(j,iflip),k)-&
-               szx*emomM(1,ham%biqdmlist(j,iflip),k))
+               szx*emomM(1,ham%biqdmlist(j,iflip),k)-&
+               syz*emomM(2,ham%biqdmlist(j,iflip),k))
          end do
       end if
 
@@ -716,14 +716,14 @@ contains
             szx = emomM(3,iflip,k)*emomM(1,ham%biqdmlist(j,iflip),k)-&
                emomM(1,iflip,k)*emomM(3,ham%biqdmlist(j,iflip),k)
             befftemp(1) = befftemp(1) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               szx*emomM(3,ham%biqdmlist(j,iflip),k)-&
-               sxy*emomM(2,ham%biqdmlist(j,iflip),k))
+               sxy*emomM(2,ham%biqdmlist(j,iflip),k)-&
+               szx*emomM(3,ham%biqdmlist(j,iflip),k))
             befftemp(2) = befftemp(2) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               sxy*emomM(1,ham%biqdmlist(j,iflip),k)-&
-               syz*emomM(3,ham%biqdmlist(j,iflip),k))
+               syz*emomM(3,ham%biqdmlist(j,iflip),k)-&
+               sxy*emomM(1,ham%biqdmlist(j,iflip),k))
             befftemp(3) = befftemp(3) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               syz*emomM(2,ham%biqdmlist(j,iflip),k)-&
-               szx*emomM(1,ham%biqdmlist(j,iflip),k))
+               szx*emomM(1,ham%biqdmlist(j,iflip),k)-&
+               syz*emomM(2,ham%biqdmlist(j,iflip),k))
          end do
       end if
 

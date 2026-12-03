@@ -912,6 +912,15 @@ if(BUILD_TESTING)
    target_link_libraries(chirality_energy_tests PRIVATE ${UppASD_LIB})
    add_test(NAME chirality-energy COMMAND chirality_energy_tests)
 
+   # BIQDM field/energy consistency across production, legacy and MC CPU paths.
+   add_executable(biqdm_energy_tests
+      ${CMAKE_SOURCE_DIR}/source/Hamiltonian/applyhamiltonian.f90
+      ${CMAKE_SOURCE_DIR}/tests/hamiltonian/test_biqdm_energy.f90)
+   set_target_properties(biqdm_energy_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/biqdm_energy_tests)
+   target_link_libraries(biqdm_energy_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME biqdm-energy COMMAND biqdm_energy_tests)
+
    # CPU-HAM-01A: the canonical production field path must produce identical
    # fields with energy enabled/disabled, while the energy reduction is gated.
    add_executable(field_energy_contract_tests

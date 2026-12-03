@@ -516,10 +516,10 @@ contains
       real(dblprec) :: factor
 
       select case(term)
+      case(HAM_TERM_BIQDM,HAM_TERM_BQ,HAM_TERM_RING)
+         factor=0.25_dblprec
       case(HAM_TERM_CHIRALITY)
          factor=1.0_dblprec/3.0_dblprec
-      case(HAM_TERM_BQ,HAM_TERM_RING)
-         factor=0.25_dblprec
       case(HAM_TERM_EXTERNAL)
          factor=1.0_dblprec
       case default
@@ -904,14 +904,14 @@ contains
             dot(3) = emomM(3,i,k)*emomM(1,ham%biqdmlist(j,i),k)-&
                emomM(1,i,k)*emomM(3,ham%biqdmlist(j,i),k)
             field(1) = field(1) + 2.0_dblprec*ham%biqdm_vect(1,j,ih)*(&
-               dot(1)*emomM(3,ham%biqdmlist(j,i),k)-&
-               dot(2)*emomM(2,ham%biqdmlist(j,i),k))
-            field(2) = field(2) + 2.0_dblprec*ham%biqdm_vect(1,j,ih)*(&
-               dot(2)*emomM(1,ham%biqdmlist(j,i),k)-&
+               dot(1)*emomM(2,ham%biqdmlist(j,i),k)-&
                dot(3)*emomM(3,ham%biqdmlist(j,i),k))
-            field(3) = field(3) + 2.0_dblprec*ham%biqdm_vect(1,j,ih)*(&
-               dot(3)*emomM(2,ham%biqdmlist(j,i),k)-&
+            field(2) = field(2) + 2.0_dblprec*ham%biqdm_vect(1,j,ih)*(&
+               dot(2)*emomM(3,ham%biqdmlist(j,i),k)-&
                dot(1)*emomM(1,ham%biqdmlist(j,i),k))
+            field(3) = field(3) + 2.0_dblprec*ham%biqdm_vect(1,j,ih)*(&
+               dot(3)*emomM(1,ham%biqdmlist(j,i),k)-&
+               dot(2)*emomM(2,ham%biqdmlist(j,i),k))
          end do
       end subroutine dzyaloshinskii_moriya_bq_field
 

@@ -142,14 +142,14 @@ contains
                szx(k) = emomM(3,i,k)*emomM(1,biqdmlist(j,i),k)-&
                   emomM(1,i,k)*emomM(3,biqdmlist(j,i),k)
                ttx(k) = ttx(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  szx(k)*emomM(3,biqdmlist(j,i),k)-&
-                  sxy(k)*emomM(2,biqdmlist(j,i),k))
+                  sxy(k)*emomM(2,biqdmlist(j,i),k)-&
+                  szx(k)*emomM(3,biqdmlist(j,i),k))
                tty(k) = tty(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  sxy(k)*emomM(1,biqdmlist(j,i),k)-&
-                  syz(k)*emomM(3,biqdmlist(j,i),k))
+                  syz(k)*emomM(3,biqdmlist(j,i),k)-&
+                  sxy(k)*emomM(1,biqdmlist(j,i),k))
                ttz(k) = ttz(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  syz(k)*emomM(2,biqdmlist(j,i),k)-&
-                  szx(k)*emomM(1,biqdmlist(j,i),k))
+                  szx(k)*emomM(1,biqdmlist(j,i),k)-&
+                  syz(k)*emomM(2,biqdmlist(j,i),k))
             end do
          end if
 
@@ -347,14 +347,14 @@ contains
                   szx(k) = emomM(3,i,k)*emomM(1,biqdmlist(j,i),k)-&
                      emomM(1,i,k)*emomM(3,biqdmlist(j,i),k)
                   ttx(k) = ttx(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                     szx(k)*emomM(3,biqdmlist(j,i),k)-&
-                     sxy(k)*emomM(2,biqdmlist(j,i),k))
+                     sxy(k)*emomM(2,biqdmlist(j,i),k)-&
+                     szx(k)*emomM(3,biqdmlist(j,i),k))
                   tty(k) = tty(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                     sxy(k)*emomM(1,biqdmlist(j,i),k)-&
-                     syz(k)*emomM(3,biqdmlist(j,i),k))
+                     syz(k)*emomM(3,biqdmlist(j,i),k)-&
+                     sxy(k)*emomM(1,biqdmlist(j,i),k))
                   ttz(k) = ttz(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                     syz(k)*emomM(2,biqdmlist(j,i),k)-&
-                     szx(k)*emomM(1,biqdmlist(j,i),k))
+                     szx(k)*emomM(1,biqdmlist(j,i),k)-&
+                     syz(k)*emomM(2,biqdmlist(j,i),k))
                end do
             end do
          end if
@@ -711,14 +711,14 @@ contains
                szx(k) = emomM(3,i,k)*emomM(1,biqdmlist(j,i),k)-&
                   emomM(1,i,k)*emomM(3,biqdmlist(j,i),k)
                ttx(k) = ttx(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  szx(k)*emomM(3,biqdmlist(j,i),k)-&
-                  sxy(k)*emomM(2,biqdmlist(j,i),k))
+                  sxy(k)*emomM(2,biqdmlist(j,i),k)-&
+                  szx(k)*emomM(3,biqdmlist(j,i),k))
                tty(k) = tty(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  sxy(k)*emomM(1,biqdmlist(j,i),k)-&
-                  syz(k)*emomM(3,biqdmlist(j,i),k))
+                  syz(k)*emomM(3,biqdmlist(j,i),k)-&
+                  sxy(k)*emomM(1,biqdmlist(j,i),k))
                ttz(k) = ttz(k) + 2.0d0*biqdm_vect(1,j,i)*(&
-                  syz(k)*emomM(2,biqdmlist(j,i),k)-&
-                  szx(k)*emomM(1,biqdmlist(j,i),k))
+                  szx(k)*emomM(1,biqdmlist(j,i),k)-&
+                  syz(k)*emomM(2,biqdmlist(j,i),k))
             end do
          end if
 
