@@ -74,6 +74,20 @@ def prepare_run(case: dict, defaults: dict, gpu: bool, destination: Path) -> Non
     shutil.copytree(fixture, destination)
     for relative_path, contents in case.get("file_overrides", {}).items():
         (destination / relative_path).write_text(contents)
+    restart_moments = case.get("restart_moments")
+    if restart_moments is not None:
+        restart_moments = restart_moments * int(case.get("restart_repeat", 1))
+    if restart_moments is not None:
+        rows = ["# restart data", "# file type R", "# mode S",
+                f"# atoms {len(restart_moments)}", "# ensembles 1", "# columns",
+                "# iter ens atom magnitude mx my mz"]
+        for atom, vector in enumerate(restart_moments, start=1):
+            norm = math.sqrt(sum(float(component) ** 2 for component in vector))
+            if norm == 0.0:
+                raise ValueError(f"{case['name']}: restart moment {atom} is zero")
+            direction = [float(component) / norm for component in vector]
+            rows.append("0 1 {} 1 {:.17g} {:.17g} {:.17g}".format(atom, *direction))
+        (destination / "startmom").write_text("\n".join(rows) + "\n")
     # Fixtures may contain checked-in outputs.  Remove comparison targets so a
     # successful run cannot be validated against stale data it failed to write.
     for pattern in ("restart.*.out", "totenergy.*.out"):
@@ -84,6 +98,8 @@ def prepare_run(case: dict, defaults: dict, gpu: bool, destination: Path) -> Non
         raise FileNotFoundError(f"{case['name']}: fixture has no {INPUT_NAME}: {fixture}")
     text = input_path.read_text()
     overrides = dict(case.get("overrides", {}))
+    if restart_moments is not None:
+        overrides.update({"Initmag": "4", "restartfile": "./startmom"})
     # Most cases use Fortran-side measurement on both runs for a pure
     # trajectory comparison.  GPU-specific overrides add coverage for device
     # measurement/output without changing the CPU reference configuration.
@@ -259,7 +275,8 @@ def assert_statistical_energy(case: dict, cpu_dir: Path, gpu_dir: Path) -> Diffe
     specification = case["statistical_energy"]
     burn_fraction = float(specification.get("burn_fraction", 0.2))
     minimum_samples = int(specification.get("minimum_samples", 100))
-    tolerance = float(specification.get("max_abs_mean_delta_mry", 0.02))
+    batch_count = int(specification.get("batch_count", 20))
+    confidence_sigma = float(specification.get("confidence_sigma", 3.0))
 
     def samples(directory: Path) -> list[float]:
         path = single_file(directory, "totenergy.*.out", case["name"])
@@ -270,13 +287,29 @@ def assert_statistical_energy(case: dict, cpu_dir: Path, gpu_dir: Path) -> Diffe
                                  f"need {minimum_samples}")
         return values[int(len(values) * burn_fraction):]
 
+    def mean_and_error(values: list[float]) -> tuple[float, float]:
+        # Batch means give a conservative standard error for serially
+        # correlated Monte Carlo samples without treating every saved step as
+        # independent.
+        size = len(values) // batch_count
+        if size == 0:
+            raise AssertionError(f"{case['name']}: too few samples for {batch_count} batches")
+        means = [sum(values[index * size:(index + 1) * size]) / size
+                 for index in range(batch_count)]
+        mean = sum(means) / batch_count
+        variance = sum((value - mean) ** 2 for value in means) / (batch_count - 1)
+        return mean, math.sqrt(variance / batch_count)
+
     cpu_values, gpu_values = samples(cpu_dir), samples(gpu_dir)
-    cpu_mean = sum(cpu_values) / len(cpu_values)
-    gpu_mean = sum(gpu_values) / len(gpu_values)
+    cpu_mean, cpu_error = mean_and_error(cpu_values)
+    gpu_mean, gpu_error = mean_and_error(gpu_values)
     difference = abs(cpu_mean - gpu_mean)
-    if difference > tolerance:
+    uncertainty = confidence_sigma * math.hypot(cpu_error, gpu_error)
+    if difference > uncertainty:
         raise AssertionError(f"{case['name']}: CPU/GPU mean E_tot differs by {difference:.6g} mRy "
-                             f"(CPU={cpu_mean:.6g}, GPU={gpu_mean:.6g}, limit={tolerance:.6g})")
+                             f"(CPU={cpu_mean:.6g} +/- {cpu_error:.3g}, "
+                             f"GPU={gpu_mean:.6g} +/- {gpu_error:.3g}, "
+                             f"{confidence_sigma:g} sigma limit={uncertainty:.6g})")
     return Difference("statistical mean E_tot (mRy)", difference, 0.0, min(len(cpu_values), len(gpu_values)))
 
 
