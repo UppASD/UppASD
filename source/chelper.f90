@@ -422,20 +422,33 @@ contains
       !   endif
       !end if
 
-      !call print_fields(ext_mstep,sstep,Natom,Mensemble,simid,real_time_measure,delta_t,&
-      !   ext_beff,thermal_field,beff1,beff3,ext_emom)
+      ! GPU measurements use this reduced Fortran callback for outputs which
+      ! remain on the host.  Field output must consume the field snapshot passed
+      ! by the measurement queue rather than the mutable global host buffer.
+      call print_fields(ext_mstep,sstep,Natom,Mensemble,simid,real_time_measure,delta_t,&
+         f_beff,thermal_field,beff1,beff3,f_emom)
 
    end subroutine fortran_measure_rest
 
 
    ! Do measurements with pre-set parameters
    subroutine fortran_do_measurements(cmstep, do_copy) bind(C, name="fortran_do_measurements")
+      use Math_functions, only : f_logstep
+      use prn_fields, only : do_prn_beff, beff_step
       implicit none
       integer(c_int), intent(in) :: cmstep !< Current simulation step
       integer(c_int), intent(out) :: do_copy !< Flag if copy or not
+      integer :: sstep
 
       call do_measurements(cmstep,do_avrg,do_tottraj,avrg_step,ntraj,tottraj_step,  &
            traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
+      ! Field output has an independent cadence. Include it in the snapshot
+      ! decision so the queued Fortran writer never falls back to the stale
+      ! host FortranData::beff buffer when fields are the only requested output.
+      if (do_copy==0 .and. do_prn_beff=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,beff_step)==0) do_copy=1
+      endif
    end subroutine fortran_do_measurements
 
    !---------------------------------------------------------------------
