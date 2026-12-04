@@ -22,8 +22,26 @@
 
 #include "gpu_wrappers.h"
 #include "gpuCorrelations.hpp"
+#include <cstdlib>
 
 using ParallelizationHelper = GpuParallelizationHelper;
+
+namespace {
+void reportTestDeviceMemory(const char* stage) {
+   if(std::getenv("UPPASD_GPU_TEST_MEM_SNAPSHOT") == nullptr) return;
+   GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
+   GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
+   std::size_t free_bytes = 0, total_bytes = 0;
+   const auto status = GPU_MEM_GET_INFO(&free_bytes, &total_bytes);
+   if(status == GPU_SUCCESS) {
+      std::printf("GPU_MEM_SNAPSHOT %s free=%zu total=%zu used=%zu\n", stage, free_bytes,
+                  total_bytes, total_bytes - free_bytes);
+   } else {
+      std::printf("GPU_MEM_SNAPSHOT %s failed=%s\n", stage, GPU_GET_ERROR_STRING(status));
+   }
+}
+
+}
 
 GpuSimulation::GpuSDSimulation::GpuSDSimulation() {
    // isInitiatedSD = false;
@@ -256,6 +274,8 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    // Initiate constants for integrator
    integrator.initiateConstants(gpuSim.SimParam, gpuSim.cpuLattice.temperature);
 
+   reportTestDeviceMemory("after_setup");
+
    // Timing
    stopwatch.add("initiate");
 
@@ -311,6 +331,8 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
          std::fflush(stderr);
          std::_Exit(EXIT_FAILURE);
       }
+
+      if(mstep == rstep + 1) reportTestDeviceMemory("after_first_step");
 
 
    }  // End loop over simulation steps
