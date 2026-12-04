@@ -4,6 +4,8 @@
 #include "real_type.h"
 #include "gpuStructures.hpp"
 #include <numeric>
+#include <cstdio>
+#include <cstdlib>
 #include <fortranData.hpp>
 
 #include "gpu_wrappers.h"
@@ -204,7 +206,8 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
     std::size_t curstep = mstep;
     switch (do_sc) {
     case 'C':
-        if ((curstep % sc_sep) == 0) {
+        if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
+            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
             GPUSqFinalSum_stat <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, blQ.x);
             n_samples++;
@@ -241,7 +244,9 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
         break;
 
     case 'Y':
-        if (((curstep % sc_step) == 0) && ((curstep % sc_sep) == 0) && t_cur < static_cast<unsigned int>(sc_max_nstep)) {
+        if (((curstep % sc_step) == 0) && curstep > 0 && ((curstep - 1) % sc_sep) == 0 &&
+            t_cur < static_cast<unsigned int>(sc_max_nstep)) {
+            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             both_flag = 2;
 
             // Record metadata for time-domain sample
@@ -287,7 +292,8 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
                 sc.qt.zeros();
             }
         }
-        else if ((curstep % sc_sep) == 0) {
+        else if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
+            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             both_flag = 0;
 
             // Static-only sample: writes sc.q only (both_flag==0 skips the qt slice),
@@ -308,7 +314,7 @@ void GpuCorrelations::measure_SC_proj(std::size_t mstep, SC_proj& scp, blocksQWp
     std::size_t curstep = mstep;
     switch (sc_type) {
     case 'C':
-        if ((curstep % sc_sep) == 0) {
+        if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
             GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
             GPUSqProjFinalSum_stat <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, blQp.x);
             n_samples++;
@@ -341,7 +347,8 @@ void GpuCorrelations::measure_SC_proj(std::size_t mstep, SC_proj& scp, blocksQWp
         break;
 
     case 'Y':
-        if (((curstep % sc_step) == 0) && ((curstep % sc_sep) == 0) && t_cur_local < static_cast<unsigned int>(sc_max_nstep)) {
+        if (((curstep % sc_step) == 0) && curstep > 0 && ((curstep - 1) % sc_sep) == 0 &&
+            t_cur_local < static_cast<unsigned int>(sc_max_nstep)) {
             both_flag = 2;
 
             // Record metadata for time-domain sample
@@ -373,7 +380,7 @@ void GpuCorrelations::measure_SC_proj(std::size_t mstep, SC_proj& scp, blocksQWp
             GPUSqProjFinalSum_both <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, scp.qt, blQp.x, t_cur_local, both_flag);
             t_cur_local++;
         }
-        else if ((curstep % sc_sep) == 0) {
+        else if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
             both_flag = 0;
 
             GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
