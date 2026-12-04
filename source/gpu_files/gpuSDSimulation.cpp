@@ -241,8 +241,6 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    GpuMomentUpdater momUpdater(gpuSim.gpuLattice, gpuSim.SimParam.mompar, gpuSim.SimParam.initexc);
    //Queue
    MeasurementQueue mqueue;
-   // Measurement
-   const auto measurement = MeasurementFactory::create(gpuSim.gpuLattice, gpuSim.cpuLattice, gpuSim.gpuEnergies, mqueue, gpuSim.Flags.do_jtensor);
    //CPU residing measurements
    //CpuRestMeasurement cpuMeas(gpuSim.gpuLattice.emomM, gpuSim.gpuLattice.emom, gpuSim.gpuLattice.mmom, 
    //                gpuSim.gpuLattice.beff, gpuSim.cpuLattice.emomM, gpuSim.cpuLattice.emom,
@@ -258,6 +256,11 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
       std::fprintf(stderr, "GpuSDSimulation: integrator failed to initiate!\n");
       return;
    }
+
+   // Measurement snapshots include the integrator's stochastic field so
+   // Fortran field outputs see the same thermal realization as the GPU step.
+   const auto measurement = MeasurementFactory::create(gpuSim.gpuLattice, gpuSim.cpuLattice,
+      gpuSim.gpuEnergies, mqueue, gpuSim.Flags.do_jtensor, &integrator.thermalField());
 
    if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {  // TODO
       std::fprintf(stderr, "GpuSDSimulation: Hamiltonian failed to initiate!\n");

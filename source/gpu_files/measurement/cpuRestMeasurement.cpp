@@ -28,12 +28,14 @@ using ParallelizationHelper = GpuParallelizationHelper;
                    bool alwaysCopy = false);*/
 // Constructor
 CpuRestMeasurement::CpuRestMeasurement(const GpuTensor<real, 3>& p_emomM, const GpuTensor<real, 3>& p_emom,
-                                 const GpuTensor<real, 2>& p_mmom, const GpuTensor<real, 3>& p_beff, Tensor<real, 3>& p_femomM, 
+                                 const GpuTensor<real, 2>& p_mmom, const GpuTensor<real, 3>& p_beff,
+                                 const GpuTensor<real, 3>* p_thermalField, Tensor<real, 3>& p_femomM,
                                  Tensor<real, 3>& p_femom, Tensor<real, 2>& p_fmmom, Tensor<real, 3>& p_fbeff, MeasurementQueue &mq, bool p7, bool p8)
     : emomM(p_emomM),
       emom(p_emom),
       mmom(p_mmom),
       beff(p_beff),
+      thermalField(p_thermalField),
       fortran_emomM(p_femomM),
       fortran_emom(p_femom),
       fortran_mmom(p_fmmom),
@@ -57,6 +59,7 @@ CpuRestMeasurement::CpuRestMeasurement(const GpuTensor<real, 3>& p_emomM, const 
       tmp_emom.Allocate(3, N, M);
       tmp_mmom.Allocate(N, M);
       tmp_beff.Allocate(3, N, M);
+      tmp_thermalField.Allocate(3, N, M);
 
 
       // Initiate pinned memory
@@ -66,11 +69,14 @@ CpuRestMeasurement::CpuRestMeasurement(const GpuTensor<real, 3>& p_emomM, const 
       pinned_emom.AllocateHost(3, N, M);
       pinned_mmom.AllocateHost(N, M);
       pinned_beff.AllocateHost(3, N, M);
+      pinned_thermalField.AllocateHost(3, N, M);
 
       // cudaHostAlloc(&pinned_emomM, emomM.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_emom, emom.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_mmom, mmom.bytes(), cudaHostAllocDefault);
    }
+   host_thermalField.AllocateHost(3, emomM.extent(1), emomM.extent(2));
+   host_thermalField.zeros();
 }
 
 // Destructor
@@ -83,11 +89,13 @@ CpuRestMeasurement::~CpuRestMeasurement() {
       tmp_emom.Free();
       tmp_mmom.Free();
       tmp_beff.Free();
+      tmp_thermalField.Free();
 
       pinned_emomM.FreeHost();
       pinned_emom.FreeHost();
       pinned_mmom.FreeHost();
       pinned_beff.FreeHost();
+      pinned_thermalField.FreeHost();
    }
 }
 
@@ -106,7 +114,8 @@ void CpuRestMeasurement::queue_callback(void* data) {
 
 // Callback method
 void CpuRestMeasurement::queueMeasurement(std::size_t mstep) {
-   measurementQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(), pinned_beff.data(), mmom.size(),  MeasurementQueue::MeasurementType::Rest);
+   measurementQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(),
+                         pinned_beff.data(), pinned_thermalField.data(), mmom.size(), MeasurementQueue::MeasurementType::Rest);
 }
 
 // Fast copy and measurement queueing (D -> D, D -> H (async), H -> H)
@@ -132,6 +141,8 @@ void CpuRestMeasurement::copyQueueFast(std::size_t mstep) {
    tmp_emom.copy_async(emom, copyStream);
    tmp_mmom.copy_async(mmom, copyStream);
    tmp_beff.copy_async(beff, copyStream);
+   if(thermalField) tmp_thermalField.copy_async(*thermalField, copyStream);
+   else tmp_thermalField.zeros_async(copyStream);
    GPU_EVENT_RECORD(copyDone.event(), copyStream);
    stopwatch.add("fast - D2D", copyStream);
 
@@ -141,6 +152,7 @@ void CpuRestMeasurement::copyQueueFast(std::size_t mstep) {
    pinned_emom.copy_async(tmp_emom, copyStream);
    pinned_mmom.copy_async(tmp_mmom, copyStream);
    pinned_beff.copy_async(tmp_beff, copyStream);
+   pinned_thermalField.copy_async(tmp_thermalField, copyStream);
    GPU_EVENT_RECORD(d2hDone.event(), copyStream);
 
    // Release the work stream after the D2D staging copy completes.
@@ -170,6 +182,8 @@ void CpuRestMeasurement::copyQueueSlow(std::size_t mstep) {
    fortran_mmom.copy_sync(mmom);
    fortran_emom.copy_sync(emom);
    fortran_beff.copy_sync(beff);
+   if(thermalField) host_thermalField.copy_sync(*thermalField);
+   else host_thermalField.zeros();
 
 
    // emomM.write(FortranData::emomM);
@@ -178,7 +192,8 @@ void CpuRestMeasurement::copyQueueSlow(std::size_t mstep) {
    stopwatch.add("slow - D2H copy", static_cast<GPU_STREAM_T>(0));
 
    // Queue measurement
-   measurementQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(), fortran_beff.data(), mmom.size(),  MeasurementQueue::MeasurementType::Rest);
+   measurementQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(),
+                         fortran_beff.data(), host_thermalField.data(), mmom.size(), MeasurementQueue::MeasurementType::Rest);
 }
 
 void CpuRestMeasurement::measure(std::size_t mstep) {

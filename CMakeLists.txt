@@ -1129,6 +1129,15 @@ if(BUILD_TESTING)
          TIMEOUT 120
          ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
+      add_test(NAME gpu-thermal-field-output-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_thermal_field_output_parity.py
+                 --binary ${TestBinary} --precision ${UPPASD_PRECISION})
+      set_tests_properties(gpu-thermal-field-output-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
       # Independent GPU DMI dimer oracle; the helper is part of the ordinary
       # GPU Hamiltonian device layer, independent of the removed runtime.
       add_executable(gpu_dmi_dimer_tests

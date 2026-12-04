@@ -247,33 +247,20 @@ contains
       endif
    end subroutine fortran_validate_gpu_hamiltonian
 
-   ! These outputs are produced by print_fields from host arrays which the GPU
-   ! measurement snapshot does not contain. Refuse them before the GPU run so
-   ! they cannot silently print stale Fortran-side data.
+   ! Thermal-field and internal-field files still use arrays not fully
+   ! represented in every GPU backend. Refuse them for every GPU mode; total
+   ! field, torque, and Larmor outputs use per-step GPU snapshots instead.
    subroutine fortran_validate_gpu_measurement_outputs() bind(C, name="fortran_validate_gpu_measurement_outputs")
-      use prn_fields, only : do_thermfield, do_prn_binteff, do_prn_torques, &
-         do_larmor_loc, do_larmor_dos
+      use prn_fields, only : do_thermfield, do_prn_binteff
       implicit none
 
-      if (do_gpu/='Y' .or. do_gpu_measurements/='Y') return
+      if (do_gpu/='Y') return
       if (do_thermfield=='Y') then
-         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_thermfield output.'
+         write(*,'(a)') 'ERROR: GPU runs do not support do_thermfield output.'
          error stop 'Unsupported GPU field-derived measurement output'
       endif
       if (do_prn_binteff=='Y') then
-         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_prn_binteff output.'
-         error stop 'Unsupported GPU field-derived measurement output'
-      endif
-      if (do_prn_torques=='Y') then
-         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_prn_torques output.'
-         error stop 'Unsupported GPU field-derived measurement output'
-      endif
-      if (do_larmor_loc=='Y') then
-         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_larmor_loc output.'
-         error stop 'Unsupported GPU field-derived measurement output'
-      endif
-      if (do_larmor_dos=='Y') then
-         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_larmor_dos output.'
+         write(*,'(a)') 'ERROR: GPU runs do not support do_prn_binteff output.'
          error stop 'Unsupported GPU field-derived measurement output'
       endif
    end subroutine fortran_validate_gpu_measurement_outputs
@@ -358,12 +345,13 @@ contains
 
 
    ! Measurements with pre-set parameters
-   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_mstep) &
+   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field, ext_mstep) &
          bind(C, name="fortran_measure_moment")
       implicit none
-      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff
+      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field
       integer(c_int), intent(in) :: ext_mstep
       real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:), f_beff(:,:,:)
+      real(c_double), pointer :: f_thermal_field(:,:,:)
       real(dblprec) ::  totene, totenergy 
 
       integer :: cgk_flag
@@ -372,11 +360,12 @@ contains
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
       call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
+      call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
       
       call measure(Natom,Mensemble,NT,NA,nHam,N1,N2,N3,simid,ext_mstep,f_emom,    &
          f_emomM,f_mmom,Nchmax,do_ralloy,Natom_full,asite_ch,achem_ch,atype,    &
          plotenergy,Temp,1.0_dblprec,0.0_dblprec,real_time_measure,delta_t,logsamp,             &
-         ham%max_no_neigh,ham%nlist,ham%ncoup,ham%nlistsize,ham%aham,thermal_field, &
+         ham%max_no_neigh,ham%nlist,ham%ncoup,ham%nlistsize,ham%aham,f_thermal_field, &
          f_beff,beff1,beff3,coord,ham%ind_list_full,ham%ind_nlistsize,ham%ind_nlist,  &
          ham%max_no_neigh_ind,ham%sus_ind,do_mom_legacy,mode)
 
@@ -404,7 +393,7 @@ contains
    end subroutine fortran_measure_moment
 
       ! Measurements not implemeted or not planned to be implementedon GPU
-   subroutine fortran_measure_rest(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_mstep) &
+   subroutine fortran_measure_rest(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field, ext_mstep) &
          bind(C, name="fortran_measure_rest")
       use Math_functions, only : f_logstep
       use prn_trajectories, only : print_trajectories
@@ -413,15 +402,17 @@ contains
       use Temperature
 
       implicit none
-      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff
+      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field
       integer(c_int), intent(in) :: ext_mstep
       real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:), f_beff(:,:,:)
+      real(c_double), pointer :: f_thermal_field(:,:,:)
 
       integer :: sstep
       call c_f_pointer(ext_emomM, f_emomM, [3, Natom, Mensemble])
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
       call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
+      call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
 
       sstep = f_logstep(ext_mstep,logsamp)
 
@@ -457,7 +448,7 @@ contains
       ! remain on the host.  Field output must consume the field snapshot passed
       ! by the measurement queue rather than the mutable global host buffer.
       call print_fields(ext_mstep,sstep,Natom,Mensemble,simid,real_time_measure,delta_t,&
-         f_beff,thermal_field,beff1,beff3,f_emom)
+         f_beff,f_thermal_field,beff1,beff3,f_emom)
 
    end subroutine fortran_measure_rest
 
@@ -465,7 +456,9 @@ contains
    ! Do measurements with pre-set parameters
    subroutine fortran_do_measurements(cmstep, do_copy) bind(C, name="fortran_do_measurements")
       use Math_functions, only : f_logstep
-      use prn_fields, only : do_prn_beff, beff_step
+      use prn_fields, only : do_prn_beff, beff_step, do_prn_torques, torques_step, &
+         do_larmor_loc, do_larmor_dos, larm_step
+      use Polarization, only : do_pol, pol_step
       implicit none
       integer(c_int), intent(in) :: cmstep !< Current simulation step
       integer(c_int), intent(out) :: do_copy !< Flag if copy or not
@@ -482,6 +475,18 @@ contains
       endif
       if (do_copy==0 .and. do_spintemp=='Y') then
          if (mod(cmstep,spintemp_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_prn_torques=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,torques_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. (do_larmor_loc=='Y'.or.do_larmor_dos=='Y')) then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,larm_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_pol=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,pol_step)==0) do_copy=1
       endif
    end subroutine fortran_do_measurements
 

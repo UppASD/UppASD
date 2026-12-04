@@ -73,4 +73,5 @@ public:
    void evolveFirst(deviceLattice& gpuLattice);
 
    void evolveSecond(deviceLattice& gpuLattice);
+   const GpuTensor<real, 3>& thermalField() const { return thermfield.getField(); }
 };

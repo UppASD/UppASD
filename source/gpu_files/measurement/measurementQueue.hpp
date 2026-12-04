@@ -31,12 +31,14 @@ public:
       fortran_real* emom;
       fortran_real* mmom;
       fortran_real* beff;
+      fortran_real* thermalField;
       std::size_t step;
       MeasurementType type; 
 
    public:
       // Constructor / destructor
-      Measurement(real* emomM, real* emom, real* mmom, real* beff, std::size_t NM, std::size_t step, MeasurementType type);
+      Measurement(real* emomM, real* emom, real* mmom, real* beff, real* thermalField,
+                  std::size_t NM, std::size_t step, MeasurementType type);
       ~Measurement();
    };
 
@@ -69,7 +71,8 @@ public:
    // Push a measurement with data to the queue
    void push(std::size_t mstep);
    void push(std::size_t mstep, real* emomM, real* emom, real* mmom, std::size_t NM); //TODO: remove later
-   void push(std::size_t mstep, real* emomM, real* emom, real* mmom, real* beff, std::size_t NM, MeasurementType type);
+   void push(std::size_t mstep, real* emomM, real* emom, real* mmom, real* beff,
+             real* thermalField, std::size_t NM, MeasurementType type);
 
    // Finish
    void finish();

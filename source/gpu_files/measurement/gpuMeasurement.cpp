@@ -168,6 +168,7 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
                                  Tensor<real, 3>& f_emom,
                                  Tensor<real, 2>& f_mmom,
                                  Tensor<real, 3>& f_beff,
+                                 const GpuTensor<real, 3>* thermalField,
                                  MeasurementQueue& mq,
                                  bool p_do_jtensor,
                                  bool alwaysCopy
@@ -190,7 +191,8 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 //, NT(1)
 , do_jtensor(p_do_jtensor)
 , measurementWriter(do_jtensor)
-, cpuMeas(gpuLattice.emomM, gpuLattice.emom, gpuLattice.mmom, gpuLattice.beff, f_emomM, f_emom, f_mmom, f_beff, mq)
+, cpuMeas(gpuLattice.emomM, gpuLattice.emom, gpuLattice.mmom, gpuLattice.beff, thermalField,
+          f_emomM, f_emom, f_mmom, f_beff, mq)
 , workStream( ParallelizationHelperInstance.getWorkStream() )
 , stopwatch(GlobalStopwatchPool::get("Gpu measurement"), workStream)
 , do_avrg(*FortranData::do_avrg == 'Y')

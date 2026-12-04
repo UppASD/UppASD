@@ -19,7 +19,8 @@ public:
     // directly in the header
     static std::unique_ptr<Measurable> create(const deviceLattice& gpuLattice, hostLattice& cpuLattice, 
                                               const deviceEnergies& gpuEnergies, MeasurementQueue& mq,
-                                              bool do_jtensor)
+                                              bool do_jtensor,
+                                              const GpuTensor<real, 3>* thermalField = nullptr)
     {
         if (*FortranData::do_cuda_measurements == 'Y')
         {
@@ -31,6 +32,7 @@ public:
                 cpuLattice.emom,
                 cpuLattice.mmom,
                 cpuLattice.beff,
+                thermalField,
                 mq,
                 do_jtensor
             );
@@ -43,6 +45,7 @@ public:
                 gpuLattice.emom,
                 gpuLattice.mmom,
                 gpuLattice.beff,
+                thermalField,
                 cpuLattice.emomM,
                 cpuLattice.emom,
                 cpuLattice.mmom,

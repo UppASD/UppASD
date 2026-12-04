@@ -13,7 +13,7 @@ import tempfile
 import run as regression
 
 
-FLAGS = ("do_thermfield", "do_prn_binteff", "do_prn_torques", "do_larmor_loc", "do_larmor_dos")
+FLAGS = ("do_thermfield", "do_prn_binteff")
 
 
 def visible_device() -> bool:
@@ -45,27 +45,28 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="uppasd-gpu-field-output-refusal-") as temporary:
         root = Path(temporary)
         for flag in FLAGS:
-            case = {
-                "name": f"gpu_{flag}_refusal",
-                "fixture": "tests/SCsurf",
-                "steps": 1,
-                "overrides": {
-                    "ncell": "4 4 2", "BC": "P P P", "do_reduced": "Y",
-                    "do_gpu_convolution": "N", "do_prn_beff": "N", "do_avrg": "N",
-                    flag: "Y",
-                },
-                "gpu_overrides": {"do_gpu_measurements": "Y", "do_avrg": "N"},
-            }
-            directory = root / flag
-            regression.prepare_run(case, defaults, gpu=True, destination=directory)
-            completed = subprocess.run(
-                [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, env={**os.environ, "OMP_NUM_THREADS": "1"}, timeout=45)
-            expected = f"does not support {flag} output"
-            if completed.returncode == 0 or expected not in completed.stdout:
-                raise AssertionError(
-                    f"{flag}: expected startup refusal, exit={completed.returncode}; output:\n{completed.stdout}")
-            print(f"PASS {flag}: refused before the GPU measurement run")
+            for mode in ("N", "Y"):
+                case = {
+                    "name": f"gpu_{flag}_refusal_{mode}",
+                    "fixture": "tests/SCsurf",
+                    "steps": 1,
+                    "overrides": {
+                        "ncell": "4 4 2", "BC": "P P P", "do_reduced": "Y",
+                        "do_gpu_convolution": "N", "do_prn_beff": "N", "do_avrg": "N",
+                        flag: "Y",
+                    },
+                    "gpu_overrides": {"do_gpu_measurements": mode, "do_avrg": "N"},
+                }
+                directory = root / f"{flag}_{mode}"
+                regression.prepare_run(case, defaults, gpu=True, destination=directory)
+                completed = subprocess.run(
+                    [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, env={**os.environ, "OMP_NUM_THREADS": "1"}, timeout=45)
+                expected = f"do not support {flag} output"
+                if completed.returncode == 0 or expected not in completed.stdout:
+                    raise AssertionError(
+                        f"{flag} mode {mode}: expected startup refusal, exit={completed.returncode}; output:\n{completed.stdout}")
+                print(f"PASS {flag} with do_gpu_measurements {mode}: refused at startup")
     return 0
 
 
