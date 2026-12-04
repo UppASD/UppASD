@@ -69,6 +69,7 @@ def main() -> int:
     }
     configurations = (
         ("cpu_sparse", False, "N", "P P P", "Y", None),
+        ("cpu_convolution", False, "N", "P P P", "Y", None),
         ("gpu_sparse_fortran_measurement", True, "N", "P P P", "Y", "N"),
         ("gpu_sparse_device_measurement", True, "N", "P P P", "Y", "Y"),
         ("gpu_convolution", True, "Y", "P P P", "Y", "Y"),
@@ -103,6 +104,8 @@ def main() -> int:
             case = dict(base)
             case["overrides"] = {**base["overrides"], "BC": boundary,
                                   "do_reduced": reduced, "do_gpu_convolution": convolution}
+            if name == "cpu_convolution":
+                case["overrides"]["do_convolution"] = "Y"
             if gpu and gpu_measurements is not None:
                 # CpuRestMeasurement snapshots the device field together with
                 # each queued sample. The Fortran-only measurement path has no
@@ -111,10 +114,14 @@ def main() -> int:
             directory = root / name
             regression.prepare_run(case, defaults, gpu=gpu, destination=directory)
             regression.run(binary, directory)
+            if name == "cpu_convolution":
+                log = (directory / "run.log").read_text()
+                if not re.search(r"CPU Hamiltonian backend: requested=\S+ resolved=convolution", log):
+                    raise AssertionError(f"{name}: CPU convolution backend did not resolve; log:\n{log}")
             measured[name] = fields(directory)
 
         reference = measured["cpu_sparse"]
-        for name in ("gpu_sparse_fortran_measurement", "gpu_sparse_device_measurement",
+        for name in ("cpu_convolution", "gpu_sparse_fortran_measurement", "gpu_sparse_device_measurement",
                      "gpu_convolution", "gpu_open_full_fortran_measurement",
                      "gpu_open_full_device_measurement"):
             is_open = name.startswith("gpu_open_full")
