@@ -39,7 +39,9 @@ def main() -> int:
     # The field and energy files carry fewer digits than the internal fp64
     # values. fp32 GPU accumulation adds a further, build-dependent rounding
     # term, so use a separate threshold rather than treating it as fp64.
-    tolerance = 2.0e-6 if args.fp32 else 2.0e-8
+    # Field output is rounded to eight decimal places, which contributes up to
+    # O(1e-8) relative error for the weakest entries even in a DOUBLE build.
+    tolerance = 2.0e-6 if args.fp32 else 1.0e-7
     if not gpu_available():
         print("SKIP: no visible CUDA or HIP device")
         return 77
