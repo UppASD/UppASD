@@ -797,6 +797,11 @@ contains
          " Please ensure consistency between simulation method and input parameters.")
       end if
       call validate_gpu_dipole_request(.false.)
+#if defined (CUDA_V) || defined (HIP_V)
+      ! Reject host-only field-derived outputs before geometry and field setup;
+      ! some such flags allocate or consume host arrays not mirrored on GPU.
+      call fortran_validate_gpu_measurement_outputs()
+#endif
 
       !----------------------------!
       ! Reading in data from files !

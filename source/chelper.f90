@@ -210,7 +210,7 @@ module Chelper
       fortran_moment_update,fortran_flush_measurements,FortranData_Initiate,        &
       fortran_calc_simulation_status_variables, fortran_print_measurables,          &
       fortran_print_correlations, fortran_measure_correlations,                     &
-      fortran_measure_rest, fortran_do_correlations
+      fortran_measure_rest, fortran_do_correlations, fortran_validate_gpu_measurement_outputs
 
 contains
 
@@ -246,6 +246,37 @@ contains
          error stop 'Unsupported Hamiltonian term requested on GPU'
       endif
    end subroutine fortran_validate_gpu_hamiltonian
+
+   ! These outputs are produced by print_fields from host arrays which the GPU
+   ! measurement snapshot does not contain. Refuse them before the GPU run so
+   ! they cannot silently print stale Fortran-side data.
+   subroutine fortran_validate_gpu_measurement_outputs() bind(C, name="fortran_validate_gpu_measurement_outputs")
+      use prn_fields, only : do_thermfield, do_prn_binteff, do_prn_torques, &
+         do_larmor_loc, do_larmor_dos
+      implicit none
+
+      if (do_gpu/='Y' .or. do_gpu_measurements/='Y') return
+      if (do_thermfield=='Y') then
+         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_thermfield output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+      if (do_prn_binteff=='Y') then
+         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_prn_binteff output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+      if (do_prn_torques=='Y') then
+         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_prn_torques output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+      if (do_larmor_loc=='Y') then
+         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_larmor_loc output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+      if (do_larmor_dos=='Y') then
+         write(*,'(a)') 'ERROR: GPU do_gpu_measurements Y does not support do_larmor_dos output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+   end subroutine fortran_validate_gpu_measurement_outputs
 
    subroutine array_test(A,B,arr)
       implicit none
@@ -448,6 +479,9 @@ contains
       if (do_copy==0 .and. do_prn_beff=='Y') then
          sstep = f_logstep(cmstep,logsamp)
          if (mod(sstep-1,beff_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_spintemp=='Y') then
+         if (mod(cmstep,spintemp_step)==0) do_copy=1
       endif
    end subroutine fortran_do_measurements
 
