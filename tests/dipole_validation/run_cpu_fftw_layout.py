@@ -204,6 +204,8 @@ def main() -> int:
                     gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="Y",
                     macro_block=(1, 1, 1))
                 compare(f"{prefix} GPU OPEN_FFT", direct_fields, direct_energy, gpu_fields, gpu_energy)
+                compare(f"{prefix} GPU OPEN_FFT vs CPU do_dip=3", fft_fields, fft_energy,
+                        gpu_fields, gpu_energy)
     return 0
 
 

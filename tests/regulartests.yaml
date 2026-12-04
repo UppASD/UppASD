@@ -201,7 +201,7 @@ caselist:
               "#_Iter.": 15000    #equivalently with the above headers specified
             extract: ["E_tot",  "E_xc",  "E_ani", "E_bq"]
             # Updated after 661036d consolidated the field-energy convention:
-            # type-7 cubic K2 energy is counted once, not twice.
+            # fourth-order cubic sb*K1 energy is counted once, not twice.
             expected: [-4.04053251, -3.39086666, 0.00266785545, -0.652333705]
             #expected: [-4.44023869, -3.39267976, -0.39662083, -0.650938102]
             type: "Total energy"

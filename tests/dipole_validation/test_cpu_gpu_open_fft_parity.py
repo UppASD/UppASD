@@ -39,7 +39,7 @@ def main() -> int:
     # The field and energy files carry fewer digits than the internal fp64
     # values. fp32 GPU accumulation adds a further, build-dependent rounding
     # term, so use a separate threshold rather than treating it as fp64.
-    tolerance = 2.0e-6 if args.fp32 else 1.0e-7
+    tolerance = 2.0e-6 if args.fp32 else 2.0e-8
     if not gpu_available():
         print("SKIP: no visible CUDA or HIP device")
         return 77
@@ -48,7 +48,8 @@ def main() -> int:
         root = Path(temporary)
         for case_index, (shape, basis) in enumerate(CASES):
             seed = 6200 + case_index
-            cpu_fields, cpu_energy = layout.write_case(root, binary, shape, basis, 3, seed)
+            cpu_fields, cpu_energy = layout.write_case(root, binary, shape, basis, 1, seed)
+            cpu_fft_fields, cpu_fft_energy = layout.write_case(root, binary, shape, basis, 3, seed)
             gpu_fields, _ = layout.write_case(
                 root, binary, shape, basis, 0, seed,
                 gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="N", macro_block=(1, 1, 1))
@@ -63,6 +64,13 @@ def main() -> int:
             energy_error = abs(cpu_energy - gpu_energy) / max(abs(cpu_energy), 1.0e-300)
             print(f"{shape} NA={basis}: field rel={field_error:.3e}, energy rel={energy_error:.3e}")
             if field_error >= tolerance or energy_error >= tolerance:
+                raise AssertionError("CPU do_dip=1 and GPU OPEN_FFT disagree")
+            fft_field_error = max(abs(a - b) for va, vb in zip(cpu_fft_fields, gpu_fields)
+                                  for a, b in zip(va, vb)) / max(
+                                      max(abs(value) for vector in cpu_fft_fields for value in vector), 1.0e-300)
+            fft_energy_error = abs(cpu_fft_energy - gpu_energy) / max(abs(cpu_fft_energy), 1.0e-300)
+            print(f"{shape} NA={basis}: CPU do_dip=3 vs GPU field rel={fft_field_error:.3e}, energy rel={fft_energy_error:.3e}")
+            if fft_field_error >= tolerance or fft_energy_error >= tolerance:
                 raise AssertionError("CPU do_dip=3 and GPU OPEN_FFT disagree")
     print("PASS CPU do_dip=3 vs GPU OPEN_FFT parity")
     return 0

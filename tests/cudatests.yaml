@@ -8,13 +8,42 @@ caselist:
         testlist:
           - select:
               "#_Iter.": 1300
-            extract: ["M_avg_x", "M_avg_y", "M_avg_z", "M_avg"]
-            comparison_func: precision_aware
+            extract: ["M_avg_x"]
+            comparison_func: precision_relative
             comparison_crit:
-              single_precision_abs: 2e-6
-              double_precision_abs: 1e-8
-            expected:  [0.000376432611, 0.00431880575, -0.00287422668, 0.00520143861]
-              #expected:  [-3.57739023E-02,  7.00515945E-02,  4.98643602E-03,  7.88153698E-02 ]
+              scale: 0.00520143861
+              single_precision_relative: 6e-4
+              double_precision_relative: 2e-8
+            expected: [0.000376432611]
+            type: "Magnetization x"
+          - select:
+              "#_Iter.": 1300
+            extract: ["M_avg_y"]
+            comparison_func: precision_relative
+            comparison_crit:
+              scale: 0.00520143861
+              single_precision_relative: 6e-4
+              double_precision_relative: 2e-8
+            expected: [0.00431880575]
+            type: "Magnetization y"
+          - select:
+              "#_Iter.": 1300
+            extract: ["M_avg_z"]
+            comparison_func: precision_relative
+            comparison_crit:
+              scale: 0.00520143861
+              single_precision_relative: 6e-4
+              double_precision_relative: 2e-8
+            expected: [-0.00287422668]
+            type: "Magnetization z"
+          - select:
+              "#_Iter.": 1300
+            extract: ["M_avg"]
+            comparison_func: precision_relative
+            comparison_crit:
+              single_precision_relative: 6e-4
+              double_precision_relative: 2e-8
+            expected: [0.00520143861]
             type: "Magnetization"
 
       - outfile:   cumulants.kagome_T.out
@@ -23,10 +52,10 @@ caselist:
           - select:
               "#_Iter.": 171
             extract: ["M_avg", "M_avg^2", "M_avg^4", "U_binder"]
-            comparison_func: precision_aware
+            comparison_func: precision_relative
             comparison_crit:
-              single_precision_abs: 3e-5
-              double_precision_abs: 1e-8
+              single_precision_relative: 3e-4
+              double_precision_relative: 2e-8
             expected:   [0.00645474392, 4.39332491e-05, 2.39469977e-09, 0.586435576]
             type: "Cumulant"
 

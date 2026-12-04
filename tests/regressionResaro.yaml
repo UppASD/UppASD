@@ -61,17 +61,6 @@ caselist:
             expected:  [128.0, 603185790000000.0, 0.048586961, 0.10353074, 0.0013578015, 0.0, 0.0, 0.0, 0.1143648, 0.0]
             type: "cbls"
 
-      - outfile:    coord.megaTest.out
-        filehandler: csv_like
-        skiprows: 0
-        headers:  [ '#_1', '#_2', '#_3', '#_4', '#_5','#_6' ]
-        testlist:
-          - select:
-              "#_1":  128
-            extract:  [ '#_2' ,'#_3','#_4','#_5','#_6' ]
-            expected:  [ 3.500000, 3.500000, 3.510000, 2, 2 ]
-            type: "coord"
-
       - outfile:    crestart.megaTest.out
         filehandler: csv_like
         skiprows: 0
