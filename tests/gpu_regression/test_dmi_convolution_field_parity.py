@@ -100,6 +100,24 @@ def main() -> int:
         if not re.search(r"N=32 NH=1", (root / "cpu_open_reduced" / "run.log").read_text()):
             raise AssertionError("open do_reduced Y test did not confirm N=32, NH=1")
 
+        # A one-cell open cluster has NH == N, so do_reduced Y does not use a
+        # shared type stencil and must remain supported on CPU and GPU.
+        for name, gpu in (("cpu_single_cell_open_reduced", False),
+                          ("gpu_single_cell_open_reduced", True)):
+            single_cell_case = dict(base)
+            single_cell_case["restart_moments"] = [[0.0, 0.0, 1.0], [0.6, 0.0, 0.8]]
+            single_cell_case["restart_repeat"] = 1
+            single_cell_case["overrides"] = {**base["overrides"], "ncell": "1 1 1",
+                "BC": "0 0 0", "do_reduced": "Y", "do_gpu_convolution": "N"}
+            if gpu:
+                single_cell_case["gpu_overrides"] = {"do_gpu_measurements": "Y", "do_avrg": "N"}
+            directory = root / name
+            regression.prepare_run(single_cell_case, defaults, gpu=gpu, destination=directory)
+            regression.run(binary, directory)
+            if "Simulation finished" not in (directory / "run.log").read_text():
+                raise AssertionError(f"{name}: expected the one-cell open reduced run to finish")
+            print(f"PASS {name}: single-cell open boundaries with do_reduced Y")
+
         for name, gpu, convolution, boundary, reduced, gpu_measurements in configurations:
             case = dict(base)
             case["overrides"] = {**base["overrides"], "BC": boundary,

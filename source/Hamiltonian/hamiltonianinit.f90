@@ -198,7 +198,8 @@ contains
       ! A reduced type Hamiltonian shares each type's coupling list across
       ! translated cells. Open boundaries make the missing-neighbour slots
       ! site-dependent, so this representation is not valid at a surface.
-      if (do_reduced=='Y' .and. (BC1/='P' .or. BC2/='P' .or. BC3/='P')) then
+      if (do_reduced=='Y' .and. nHam<Natom .and. &
+            (BC1/='P' .or. BC2/='P' .or. BC3/='P')) then
          write(*,'(a,i0,a,i0)') 'Reduced non-periodic Hamiltonian rejected: N=',Natom,' NH=',nHam
          error stop 'do_reduced Y requires periodic boundaries'
       end if
@@ -865,9 +866,62 @@ contains
 
       ! This is metadata only: it preserves the existing atom and neighbour-list
       ! order while exposing a macrocell-grouped view to future CPU/GPU/FFT paths.
+      call validate_pair_index_lists()
       call build_macroblock_layout(ham_macroblock_layout, Natom, ham%nlist, ham%nlistsize, ham%aHam)
 
    contains
+
+      ! Validate the compact lists once during setup so the Hamiltonian hot
+      ! loops can use direct indices without checking for missing-neighbour
+      ! sentinels on every interaction.
+      subroutine validate_pair_index_lists()
+         implicit none
+         integer :: atom, slot, neighbour
+
+         if (allocated(ham%nlistsize) .and. allocated(ham%nlist)) then
+            if (size(ham%nlistsize)<nHam .or. size(ham%nlist,2)<nHam) then
+               write(*,'(a)') 'Invalid exchange neighbour-list dimensions'
+               error stop 'invalid exchange neighbour-list dimensions'
+            endif
+            do atom=1,nHam
+               if (ham%nlistsize(atom)<0 .or. ham%nlistsize(atom)>size(ham%nlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange list size: atom=',atom, &
+                     ' size=',ham%nlistsize(atom),' capacity=',size(ham%nlist,1)
+                  error stop 'invalid exchange neighbour-list size'
+               endif
+               do slot=1,ham%nlistsize(atom)
+                  neighbour=ham%nlist(slot,atom)
+                  if (neighbour<1 .or. neighbour>Natom) then
+                     write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange neighbour: atom=',atom, &
+                        ' slot=',slot,' index=',neighbour
+                     error stop 'exchange neighbour index outside 1:Natom'
+                  endif
+               enddo
+            enddo
+         endif
+
+         if (allocated(ham%dmlistsize) .and. allocated(ham%dmlist)) then
+            if (size(ham%dmlistsize)<nHam .or. size(ham%dmlist,2)<nHam) then
+               write(*,'(a)') 'Invalid DMI neighbour-list dimensions'
+               error stop 'invalid DMI neighbour-list dimensions'
+            endif
+            do atom=1,nHam
+               if (ham%dmlistsize(atom)<0 .or. ham%dmlistsize(atom)>size(ham%dmlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI list size: atom=',atom, &
+                     ' size=',ham%dmlistsize(atom),' capacity=',size(ham%dmlist,1)
+                  error stop 'invalid DMI neighbour-list size'
+               endif
+               do slot=1,ham%dmlistsize(atom)
+                  neighbour=ham%dmlist(slot,atom)
+                  if (neighbour<1 .or. neighbour>Natom) then
+                     write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI neighbour: atom=',atom, &
+                        ' slot=',slot,' index=',neighbour
+                     error stop 'DMI neighbour index outside 1:Natom'
+                  endif
+               enddo
+            enddo
+         endif
+      end subroutine validate_pair_index_lists
 
       ! Select the coordinate-based mapper for every supported pair interaction.
       ! All consumers retain the conventional nm/nmdim representation.
