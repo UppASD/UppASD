@@ -1187,6 +1187,15 @@ if(BUILD_TESTING)
          TIMEOUT 180
          ENVIRONMENT "OMP_NUM_THREADS=1")
 
+      add_test(NAME gpu-autocorrelation-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_autocorrelation_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-autocorrelation-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};correlation"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
       add_test(NAME gpu-energy-column-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py
                  --binary ${TestBinary})
