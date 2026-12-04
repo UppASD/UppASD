@@ -27,6 +27,8 @@
 using ParallelizationHelper = GpuParallelizationHelper;
 
 namespace {
+constexpr std::uint64_t MeasurementThermalSeedOffset = 0x9E3779B97F4A7C15ULL;
+
 void reportTestDeviceMemory(const char* stage) {
    if(std::getenv("UPPASD_GPU_TEST_MEM_SNAPSHOT") == nullptr) return;
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
@@ -248,7 +250,9 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
             gpuSim.Flags, gpuSim.SimParam, gpuSim.cpuCorrelations, mqueue);
 
    // Initiate integrator and Hamiltonian
-   if(!integrator.initiate(gpuSim.SimParam)) {  // TODO
+   const bool disableTestSeedOffset = std::getenv("UPPASD_GPU_TEST_DISABLE_PHASE_SEED_OFFSET") != nullptr;
+   const auto phaseSeedOffset = disableTestSeedOffset ? 0ULL : MeasurementThermalSeedOffset;
+   if(!integrator.initiate(gpuSim.SimParam, phaseSeedOffset)) {  // TODO
       std::fprintf(stderr, "GpuSDSimulation: integrator failed to initiate!\n");
       return;
    }

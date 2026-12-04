@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "c_headers.hpp"
 
 #include "tensor.hpp"
@@ -55,7 +57,7 @@ public:
    ~GpuDepondtIntegrator();
 
    // Initiator
-   bool initiate(const SimulationParameters SimParam);
+   bool initiate(const SimulationParameters SimParam, std::uint64_t phaseSeedOffset = 0);
 
    // Projected device bytes (mrod/blocal/bdup + owned thermfield); mirror initiate().
    static std::size_t estimateBytes(const SimulationParameters& SimParam);

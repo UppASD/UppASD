@@ -1,4 +1,6 @@
 #include "gpuThermfield.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include "base.hpp"
 #include "stopwatchPool.hpp"
 
@@ -90,5 +92,13 @@ void GpuThermfield::randomize(const GpuTensor<real, 2>& mmom) {
                                                 static_cast<real>(0.0), static_cast<real>(1.0)));
    stopwatch.add("RNG");
    parallel.gpuAtomSiteCall(SetupField(field, randomValues, sigmaFactor, mmom));
+   if(std::getenv("UPPASD_GPU_TEST_TRACE_THERMAL_FIELD")) {
+      GPU_STREAM_SYNC(parallel.getWorkStream());
+      real first[3]{};
+      GPU_MEMCPY(first, field.data(), sizeof(first), GPU_MEMCPY_DEVICE_TO_HOST);
+      std::printf("GPU_TEST_THERMAL_FIELD %.17e %.17e %.17e\n",
+                  static_cast<double>(first[0]), static_cast<double>(first[1]),
+                  static_cast<double>(first[2]));
+   }
    stopwatch.add("loop");
 }
