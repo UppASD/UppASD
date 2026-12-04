@@ -42,9 +42,11 @@ public:
                 gpuLattice.emomM,
                 gpuLattice.emom,
                 gpuLattice.mmom,
+                gpuLattice.beff,
                 cpuLattice.emomM,
                 cpuLattice.emom,
                 cpuLattice.mmom,
+                cpuLattice.beff,
                 mq
             );
         }

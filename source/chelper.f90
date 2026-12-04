@@ -327,12 +327,12 @@ contains
 
 
    ! Measurements with pre-set parameters
-   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_mstep) &
+   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_mstep) &
          bind(C, name="fortran_measure_moment")
       implicit none
-      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom
+      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff
       integer(c_int), intent(in) :: ext_mstep
-      real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:)
+      real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:), f_beff(:,:,:)
       real(dblprec) ::  totene, totenergy 
 
       integer :: cgk_flag
@@ -340,12 +340,13 @@ contains
       call c_f_pointer(ext_emomM, f_emomM, [3, Natom, Mensemble])
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
+      call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
       
       call measure(Natom,Mensemble,NT,NA,nHam,N1,N2,N3,simid,ext_mstep,f_emom,    &
          f_emomM,f_mmom,Nchmax,do_ralloy,Natom_full,asite_ch,achem_ch,atype,    &
          plotenergy,Temp,1.0_dblprec,0.0_dblprec,real_time_measure,delta_t,logsamp,             &
          ham%max_no_neigh,ham%nlist,ham%ncoup,ham%nlistsize,ham%aham,thermal_field, &
-         beff,beff1,beff3,coord,ham%ind_list_full,ham%ind_nlistsize,ham%ind_nlist,  &
+         f_beff,beff1,beff3,coord,ham%ind_list_full,ham%ind_nlistsize,ham%ind_nlist,  &
          ham%max_no_neigh_ind,ham%sus_ind,do_mom_legacy,mode)
 
       ! GPU measurements own the energy reduction and totenergy writer.  In that

@@ -1,4 +1,5 @@
 #include "gpuMeasurement.hpp"
+#include "../gpuTestHooks.hpp"
 #include "c_helper.h"
 #include "stopwatchPool.hpp"
 #include "gpuParallelizationHelper.hpp"
@@ -844,7 +845,7 @@ void GpuMeasurement::measureEnergy(size_t mstep)
 
     // Acceptance-only measurement trace. It is deliberately guarded because
     // production field/energy evaluation must not acquire a host sync.
-    if(std::getenv("UPPASD_GPU_TEST_TRACE_DIP_ENERGY")) {
+    if(gpuTestHooks().traceDipEnergy) {
         GPU_STREAM_SYNC(workStream);
         std::vector<kernels::measurement::EnePart> partial(energy_partial_buff.size());
         EnergyData trace{};
@@ -990,7 +991,7 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
 
     case MeasurementType::Energy:
         energy_buff_cpu.copy_sync(energy_buff_gpu);
-        if(std::getenv("UPPASD_GPU_TEST_TRACE_DIP_ENERGY")) {
+    if(gpuTestHooks().traceDipEnergy) {
             for(std::size_t sample = 0; sample < energy_count; ++sample)
                 std::printf("GPU_TEST_MEAS_CPU sample=%zu total=%.17e dip=%.17e\n", sample,
                             static_cast<double>(energy_buff_cpu[sample].total),

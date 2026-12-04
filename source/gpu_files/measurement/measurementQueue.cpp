@@ -36,7 +36,7 @@ MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmo
       std::copy_n(_emom, NM * 3, emom);
       std::copy_n(_mmom, NM, mmom);
 
-      if(type==MeasurementType::Rest){
+      if(_beff != nullptr){
          beff = new fortran_real[NM * 3];
          std::copy_n(_beff, NM * 3, beff);
       }
@@ -150,7 +150,8 @@ void MeasurementQueue::processMomentMeasurement(Measurement* m)
    const fortran_real* emom  = (m->emom)  ? m->emom  : FortranData::emom;
    const fortran_real* mmom  = (m->mmom)  ? m->mmom  : FortranData::mmom;
 
-   call_fortran_measure_moment(emomM, emom, mmom, m->step);
+   const fortran_real* beff = (m->beff) ? m->beff : FortranData::beff;
+   call_fortran_measure_moment(emomM, emom, mmom, beff, m->step);
 }
 
 void MeasurementQueue::processRestMeasurement(Measurement* m)

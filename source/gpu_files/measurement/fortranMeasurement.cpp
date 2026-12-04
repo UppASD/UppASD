@@ -24,17 +24,21 @@ using ParallelizationHelper = GpuParallelizationHelper;
 
 // Constructor
 FortranMeasurement::FortranMeasurement(const GpuTensor<real, 3>& p1, const GpuTensor<real, 3>& p2,
-                                 const GpuTensor<real, 2>& p3, Tensor<real, 3>& p4, Tensor<real, 3>& p5,
-                                 Tensor<real, 2>& p6, MeasurementQueue& mq, bool p7, bool p8)
+                                 const GpuTensor<real, 2>& p3, const GpuTensor<real, 3>& p4,
+                                 Tensor<real, 3>& p5, Tensor<real, 3>& p6,
+                                 Tensor<real, 2>& p7, Tensor<real, 3>& p8,
+                                 MeasurementQueue& mq, bool p9, bool p10)
     : emomM(p1),
       emom(p2),
       mmom(p3),
-      fortran_emomM(p4),
-      fortran_emom(p5),
-      fortran_mmom(p6),
+      beff(p4),
+      fortran_emomM(p5),
+      fortran_emom(p6),
+      fortran_mmom(p7),
+      fortran_beff(p8),
       measurementQueue(mq),
-      fastCopy(p7),
-      alwaysCopy(p8),
+      fastCopy(p9),
+      alwaysCopy(p10),
       stopwatch(GlobalStopwatchPool::get("Fortran measurement"), ParallelizationHelperInstance.getWorkStream()),
       parallel( ParallelizationHelperInstance) {
 #ifdef NVPROF
@@ -50,6 +54,7 @@ FortranMeasurement::FortranMeasurement(const GpuTensor<real, 3>& p1, const GpuTe
       tmp_emomM.Allocate(3, N, M);
       tmp_emom.Allocate(3, N, M);
       tmp_mmom.Allocate(N, M);
+      tmp_beff.Allocate(3, N, M);
 
       // Initiate pinned memory
       // pinned_emomM = pinned_emom = pinned_mmom = nullptr;
@@ -57,6 +62,7 @@ FortranMeasurement::FortranMeasurement(const GpuTensor<real, 3>& p1, const GpuTe
       pinned_emomM.AllocateHost(3, N, M);
       pinned_emom.AllocateHost(3, N, M);
       pinned_mmom.AllocateHost(N, M);
+      pinned_beff.AllocateHost(3, N, M);
       // cudaHostAlloc(&pinned_emomM, emomM.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_emom, emom.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_mmom, mmom.bytes(), cudaHostAllocDefault);
@@ -72,10 +78,12 @@ FortranMeasurement::~FortranMeasurement() {
       tmp_emomM.Free();
       tmp_emom.Free();
       tmp_mmom.Free();
+      tmp_beff.Free();
 
       pinned_emomM.FreeHost();
       pinned_emom.FreeHost();
       pinned_mmom.FreeHost();
+      pinned_beff.FreeHost();
    }
 }
 
@@ -94,7 +102,8 @@ void FortranMeasurement::queue_callback(void* data) {
 
 // Callback method
 void FortranMeasurement::queueMeasurement(std::size_t mstep) {
-   measurementQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(), mmom.size());
+   measurementQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(),
+                         pinned_beff.data(), mmom.size(), MeasurementQueue::MeasurementType::Moment);
 }
 
 // Fast copy and measurement queueing (D -> D, D -> H (async), H -> H)
@@ -119,6 +128,7 @@ void FortranMeasurement::copyQueueFast(std::size_t mstep) {
    tmp_emomM.copy_async(emomM, copyStream);
    tmp_emom.copy_async(emom, copyStream);
    tmp_mmom.copy_async(mmom, copyStream);
+   tmp_beff.copy_async(beff, copyStream);
    GPU_EVENT_RECORD(copyDone.event(), copyStream);
    stopwatch.add("fast - D2D", copyStream);
 
@@ -127,6 +137,7 @@ void FortranMeasurement::copyQueueFast(std::size_t mstep) {
    pinned_emomM.copy_async(tmp_emomM, copyStream);
    pinned_emom.copy_async(tmp_emom, copyStream);
    pinned_mmom.copy_async(tmp_mmom, copyStream);
+   pinned_beff.copy_async(tmp_beff, copyStream);
    GPU_EVENT_RECORD(d2hDone.event(), copyStream);
 
    // Release the work stream after the D2D staging copy completes.
@@ -155,6 +166,7 @@ void FortranMeasurement::copyQueueSlow(std::size_t mstep) {
    fortran_emomM.copy_sync(emomM);
    fortran_mmom.copy_sync(mmom);
    fortran_emom.copy_sync(emom);
+   fortran_beff.copy_sync(beff);
 
 
    // emomM.write(FortranData::emomM);
@@ -163,7 +175,8 @@ void FortranMeasurement::copyQueueSlow(std::size_t mstep) {
    stopwatch.add("slow - D2H copy", static_cast<GPU_STREAM_T>(0));
 
    // Queue measurement
-   measurementQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(), mmom.size());
+   measurementQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(),
+                         fortran_beff.data(), mmom.size(), MeasurementQueue::MeasurementType::Moment);
 }
 
 void FortranMeasurement::measure(std::size_t mstep) {

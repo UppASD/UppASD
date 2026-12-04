@@ -67,19 +67,19 @@ public:
       unsigned int mySize = size[rsite];
       if(site < NH) {  // to avoid calculating the same ncoup in case of reduced Hamiltonian too many times
          for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize) {
+            if(i < mySize && myPos[i * N] != 0) {
                myPos[i * N]--;
             } else {
-               myCoup[i * NH] = (real)0.0;
-               myPos[i * N] = 0;
+               myPos[i * N] = N;
+               if(i >= mySize) myCoup[i * NH] = (real)0.0;
             }
          }
       } else {
          for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize) {
+            if(i < mySize && myPos[i * N] != 0) {
                myPos[i * N]--;
             } else {
-               myPos[i * N] = 0;
+               myPos[i * N] = N;
             }
          }
       }
@@ -141,20 +141,21 @@ public:
       unsigned int rsite = aham[site] - 1;
       if(site < NH) {
          for(unsigned int k = 0; k < mnn; k++) {
-            if(pos[site * mnn + k] != 0) {
+            if(k < size[rsite] && pos[site * mnn + k] != 0) {
                pos[site * mnn + k]--;
             } else {
-               pos[site * mnn + k] = 0;
-
-               tensor_ind(0, 0, k, rsite) = {};
-               tensor_ind(0, 1, k, rsite) = {};
-               tensor_ind(0, 2, k, rsite) = {};
-               tensor_ind(1, 0, k, rsite) = {};
-               tensor_ind(1, 1, k, rsite) = {};
-               tensor_ind(1, 2, k, rsite) = {};
-               tensor_ind(2, 0, k, rsite) = {};
-               tensor_ind(2, 1, k, rsite) = {};
-               tensor_ind(2, 2, k, rsite) = {};
+               pos[site * mnn + k] = N;
+               if(k >= size[rsite]) {
+                  tensor_ind(0, 0, k, rsite) = {};
+                  tensor_ind(0, 1, k, rsite) = {};
+                  tensor_ind(0, 2, k, rsite) = {};
+                  tensor_ind(1, 0, k, rsite) = {};
+                  tensor_ind(1, 1, k, rsite) = {};
+                  tensor_ind(1, 2, k, rsite) = {};
+                  tensor_ind(2, 0, k, rsite) = {};
+                  tensor_ind(2, 1, k, rsite) = {};
+                  tensor_ind(2, 2, k, rsite) = {};
+               }
             }
          }
       } else {
@@ -162,7 +163,7 @@ public:
             if(pos[site * mnn + k] != 0) {
                pos[site * mnn + k]--;
             } else {
-               pos[site * mnn + k] = 0;
+               pos[site * mnn + k] = N;
             }
          }
       }
@@ -215,10 +216,12 @@ public:
       unsigned int rsite = aham[site] - 1;
       const unsigned int mySize = size[rsite];
       for(unsigned int i = 0; i < mnn; i++) {
-         if(i < mySize && pos[site * mnn + i] != 0) {
+         const bool positionPresent = pos[site * mnn + i] != 0;
+         const bool withinCouplingCount = couplingsArePerSite ? i < mySize : true;
+         if(withinCouplingCount && positionPresent) {
             pos[site * mnn + i]--;
          } else {
-            pos[site * mnn + i] = 0;
+            pos[site * mnn + i] = N;
             if(couplingsArePerSite && site < NH) {
                // In the unreduced layout every site's DM vectors are private.
                coup[0 + 3 * i + rsite * mnn * 3] = (real)0.0;
@@ -282,6 +285,7 @@ public:
       if constexpr (HasTensor) {
          for(unsigned int i = 0; i < tensormnn; i++) {
             const unsigned int neighbor = tensorpos[site * tensormnn + i];
+            if(neighbor >= N) continue;
             const unsigned int offset = neighbor * 3;
             const unsigned int base = rsite + NH * (9 * i);
             const real Sx = my_emomM[offset + 0];
@@ -296,6 +300,7 @@ public:
          const unsigned int* __restrict__ site_pos = &pos[site];
          for(unsigned int i = 0; i < mnn; i++) {
             const unsigned int offset = site_pos[i * N] * 3;
+            if(site_pos[i * N] >= N) continue;
             const real c = site_coup[i * NH];
             x += c * my_emomM[offset + 0];
             y += c * my_emomM[offset + 1];
@@ -305,7 +310,9 @@ public:
 
       if constexpr (HasDM) {
          for(unsigned int i = 0; i < dmmnn; i++) {
-            const unsigned int offset = dmpos[site * dmmnn + i] * 3;
+            const unsigned int neighbor = dmpos[site * dmmnn + i];
+            if(neighbor >= N) continue;
+            const unsigned int offset = neighbor * 3;
             const auto dm_term = hamdev::dm_field(
                 hamdev::make_vec3(dmcoup[3 * i + rsite * dmmnn * 3],
                                   dmcoup[1 + 3 * i + rsite * dmmnn * 3],

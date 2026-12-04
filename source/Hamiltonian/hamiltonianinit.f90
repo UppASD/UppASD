@@ -195,6 +195,14 @@ contains
          nHam=Natom
       end if
 
+      ! A reduced type Hamiltonian shares each type's coupling list across
+      ! translated cells. Open boundaries make the missing-neighbour slots
+      ! site-dependent, so this representation is not valid at a surface.
+      if (do_reduced=='Y' .and. (BC1/='P' .or. BC2/='P' .or. BC3/='P')) then
+         write(*,'(a,i0,a,i0)') 'Reduced non-periodic Hamiltonian rejected: N=',Natom,' NH=',nHam
+         error stop 'do_reduced Y requires periodic boundaries'
+      end if
+
       if (ham_inp%do_jtensor/=1) then
 
          ! Setup or import map

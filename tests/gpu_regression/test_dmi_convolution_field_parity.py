@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 
 import run as regression
@@ -34,13 +36,9 @@ def fields(directory: Path) -> list[float]:
     if not complete:
         counts = {key: len(block) for key, block in blocks.items()}
         raise AssertionError(f"{directory.name}: no complete 32-site field block; counts={counts}")
-    # GPU startup can emit a complete all-zero block before the first field
-    # evaluation. Use the first complete, physically nonzero DMI sample.
-    valid = [(key, block) for key, block in complete
-             if any(value != 0.0 for row in block for value in row[3:6])]
-    if not valid:
-        raise AssertionError(f"{directory.name}: all complete DMI field blocks are zero")
-    _, sample = min(valid, key=lambda item: item[0])
+    # The first complete sample is the startup-state field under test. Never
+    # skip a zero block: a missing device field must fail parity.
+    _, sample = min(complete, key=lambda item: item[0])
     sample.sort(key=lambda row: int(row[1]))
     return [value for row in sample for value in row[3:6]]
 
@@ -70,36 +68,59 @@ def main() -> int:
         },
     }
     configurations = (
-        ("cpu_sparse", False, "N", "P P P", "Y"),
-        ("gpu_sparse", True, "N", "P P P", "Y"),
-        ("gpu_convolution", True, "Y", "P P P", "Y"),
-        ("cpu_open_reduced", False, "N", "0 0 0", "Y"),
-        ("gpu_open_reduced", True, "N", "0 0 0", "Y"),
+        ("cpu_sparse", False, "N", "P P P", "Y", None),
+        ("gpu_sparse_fortran_measurement", True, "N", "P P P", "Y", "N"),
+        ("gpu_sparse_device_measurement", True, "N", "P P P", "Y", "Y"),
+        ("gpu_convolution", True, "Y", "P P P", "Y", "Y"),
+        ("cpu_open_full", False, "N", "0 0 0", "N", None),
+        ("gpu_open_full_fortran_measurement", True, "N", "0 0 0", "N", "N"),
+        ("gpu_open_full_device_measurement", True, "N", "0 0 0", "N", "Y"),
     )
     with tempfile.TemporaryDirectory(prefix="uppasd-dmi-field-parity-") as temporary:
         root = Path(temporary)
         measured: dict[str, list[float]] = {}
-        for name, gpu, convolution, boundary, reduced in configurations:
+        defaults, _ = regression.load_cases(regression.DEFAULT_CASES)
+        # Reduced site-shared coupling arrays are not valid for open boundaries.
+        # Require the same early refusal from both CPU and GPU selectors.
+        for name, gpu in (("cpu_open_reduced", False), ("gpu_open_reduced", True)):
+            rejected_case = dict(base)
+            rejected_case["overrides"] = {**base["overrides"], "BC": "0 0 0", "do_reduced": "Y"}
+            directory = root / name
+            regression.prepare_run(rejected_case, defaults, gpu=gpu, destination=directory)
+            completed = subprocess.run(
+                [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, env={**os.environ, "OMP_NUM_THREADS": "1"})
+            (directory / "run.log").write_text(completed.stdout)
+            if completed.returncode == 0 or "do_reduced Y requires periodic boundaries" not in completed.stdout:
+                raise AssertionError(f"{name}: expected reduced open-boundary refusal; log:\n{completed.stdout}")
+            match = re.search(r"N=(\d+) NH=(\d+)", completed.stdout)
+            if match:
+                print(f"INFO {name} refused shared-vector layout: N={match.group(1)} NH={match.group(2)}")
+        if not re.search(r"N=32 NH=1", (root / "cpu_open_reduced" / "run.log").read_text()):
+            raise AssertionError("open do_reduced Y test did not confirm N=32, NH=1")
+
+        for name, gpu, convolution, boundary, reduced, gpu_measurements in configurations:
             case = dict(base)
             case["overrides"] = {**base["overrides"], "BC": boundary,
                                   "do_reduced": reduced, "do_gpu_convolution": convolution}
-            if gpu:
+            if gpu and gpu_measurements is not None:
                 # CpuRestMeasurement snapshots the device field together with
                 # each queued sample. The Fortran-only measurement path has no
                 # device-field snapshot and can print stale host beff data.
-                case["gpu_overrides"] = {"do_gpu_measurements": "Y", "do_avrg": "N"}
+                case["gpu_overrides"] = {"do_gpu_measurements": gpu_measurements, "do_avrg": "N"}
             directory = root / name
             regression.prepare_run(case, defaults, gpu=gpu, destination=directory)
             regression.run(binary, directory)
             measured[name] = fields(directory)
 
         reference = measured["cpu_sparse"]
-        for name in ("gpu_sparse", "gpu_convolution", "cpu_open_reduced", "gpu_open_reduced"):
-            comparison_reference = measured["cpu_open_reduced"] if name.startswith(("cpu_open", "gpu_open")) else reference
-            if name == "cpu_open_reduced":
-                continue
+        for name in ("gpu_sparse_fortran_measurement", "gpu_sparse_device_measurement",
+                     "gpu_convolution", "gpu_open_full_fortran_measurement",
+                     "gpu_open_full_device_measurement"):
+            is_open = name.startswith("gpu_open_full")
+            comparison_reference = measured["cpu_open_full"] if is_open else reference
             result = regression.compare_values(name, comparison_reference, measured[name], tolerance, 1e-12)
-            print(f"PASS {name} vs CPU sparse: n={result.count}, max_abs={result.max_abs:.3e}, "
+            print(f"PASS {name} vs {'CPU open full' if is_open else 'CPU sparse'}: n={result.count}, max_abs={result.max_abs:.3e}, "
                   f"max_rel={result.max_rel:.3e} (tol={tolerance:.1e})")
     return 0
 
