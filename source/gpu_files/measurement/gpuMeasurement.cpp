@@ -119,9 +119,30 @@ std::size_t GpuMeasurement::estimateBytes(std::size_t N, std::size_t M)
         addElements<real>(total, checkedProduct(checkedProduct(std::size_t{9}, N, "skyrmion gradients"), M, "skyrmion gradients"), "skyrmion gradients");
         addElements<kernels::measurement::SumPart>(total, 128, "skyrmion partial buffer");
         break;
-    case SkyrmionMethod::Triangulation:
-        // The constructor rejects this mode while NX*NY*NZ*NT is zero.
-        throw std::runtime_error("GPU measurement preflight rejects unsupported triangulation skyrmion layout");
+    case SkyrmionMethod::Triangulation: {
+        requireFortranPointer(FortranData::N1, "N1");
+        requireFortranPointer(FortranData::N2, "N2");
+        requireFortranPointer(FortranData::N3, "N3");
+        requireFortranPointer(FortranData::NT, "NT");
+        if (*FortranData::N1 == 0 || *FortranData::N2 == 0 || *FortranData::N3 == 0 || *FortranData::NT == 0 ||
+            checkedProduct(checkedProduct(*FortranData::N1, *FortranData::N2, "triangulation skyrmion grid"),
+                           checkedProduct(*FortranData::N3, *FortranData::NT, "triangulation skyrmion grid"),
+                           "triangulation skyrmion grid") != N) {
+            throw std::runtime_error("GPU triangulation skyrmion grid does not match the atom count");
+        }
+        addElements<SkyrmionNumberData>(total, *FortranData::skyno_buff, "skyrmion buffer");
+        const std::size_t gridSize = checkedProduct(
+            checkedProduct(*FortranData::N1, *FortranData::N2, "skyrmion grid"),
+            checkedProduct(*FortranData::N3, *FortranData::NT, "skyrmion grid"),
+            "skyrmion grid");
+        const std::size_t triangleCount = checkedProduct(std::size_t{2}, gridSize, "skyrmion triangles");
+        addElements<uint>(total, checkedProduct(std::size_t{3}, triangleCount, "skyrmion triangle indices"),
+                          "skyrmion triangle indices");
+        addElements<kernels::measurement::SumPart>(total, blocksFor(
+                     triangleCount, 128),
+                     "skyrmion partial buffer");
+        break;
+    }
     case SkyrmionMethod::None:
         break;
     }
@@ -156,10 +177,10 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , mqueue(mq)
 , N(gpuLattice.emomM.extent(1))
 , M(gpuLattice.emomM.extent(2))
-, NX(0) // TODO: dont hardcode these values, needs to be imported from Fortran
-, NY(0)
-, NZ(0)
-, NT(0)
+, NX(FortranData::N1 ? *FortranData::N1 : 0)
+, NY(FortranData::N2 ? *FortranData::N2 : 0)
+, NZ(FortranData::N3 ? *FortranData::N3 : 0)
+, NT(FortranData::NT ? *FortranData::NT : 0)
 , NA(*FortranData::NA)
 , Nchmax(*FortranData::Nchmax)
 //, NX(128) // TODO: dont hardcode these values, needs to be imported from Fortran
