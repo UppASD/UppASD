@@ -404,15 +404,15 @@ contains
             ! K1*(sin theta)^2
             totfield(1) = totfield(1) &
             + 2*ham%kaniso(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-            + 2*ham%kaniso(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+            + 2*ham%kaniso(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             totfield(2) = totfield(2) &
                + 2*ham%kaniso(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                + 2*ham%kaniso(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          endif
          ! When both Cubic and Uniaxial are switched on
          if (ham%taniso(iflip)==7) then
@@ -430,15 +430,15 @@ contains
             aw2=ham%kaniso(2,iflip)*ham%sb(iflip)
             totfield(1) = totfield(1) &
             + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-            + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+            + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             totfield(2) = totfield(2) &
                + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             totfield(3) = totfield(3) &
                + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          endif
 
          if (mult_axis=='Y') then
@@ -455,15 +455,15 @@ contains
                ! K1*(sin theta)^2
                totfield(1) = totfield(1) &
                   + 2*ham%kaniso_diff(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-                  + 2*ham%kaniso_diff(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+                  + 2*ham%kaniso_diff(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
                totfield(2) = totfield(2) &
                + 2*ham%kaniso_diff(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso_diff(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso_diff(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                   + 2*ham%kaniso_diff(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-                  + 2*ham%kaniso_diff(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+                  + 2*ham%kaniso_diff(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
             endif
             ! When both Cubic and Uniaxial are switched on
@@ -481,15 +481,15 @@ contains
                aw2=ham%kaniso_diff(2,iflip)*ham%sb_diff(iflip)
                totfield(1) = totfield(1) &
                + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
                totfield(2) = totfield(2) &
                   + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-                  + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+                  + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                   + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-                  + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+                  + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
             endif
          endif
       endif
@@ -757,15 +757,15 @@ contains
             ! K1*(sin theta)^2
             befftemp(1) = befftemp(1) &
                + 2*ham%kaniso(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             befftemp(2) = befftemp(2) &
                + 2*ham%kaniso(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             befftemp(3) = befftemp(3) &
                + 2*ham%kaniso(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          endif
 
@@ -785,15 +785,15 @@ contains
             aw2=ham%kaniso(2,iflip)*ham%sb(iflip)
             befftemp(1) = befftemp(1) &
                + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             befftemp(2) = befftemp(2) &
                + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             befftemp(3) = befftemp(3) &
                + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          endif
          
@@ -812,15 +812,15 @@ contains
          !!!       ! K1*(sin theta)^2
          !!!       totfield(1) = totfield(1) &
          !!!          + 2*ham%kaniso_diff(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-         !!!          + 2*ham%kaniso_diff(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+         !!!          + 2*ham%kaniso_diff(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
          !!!       totfield(2) = totfield(2) &
          !!!       + 2*ham%kaniso_diff(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-         !!!       + 2*ham%kaniso_diff(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+         !!!       + 2*ham%kaniso_diff(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
          !!!       totfield(3) = totfield(3) &
          !!!          + 2*ham%kaniso_diff(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-         !!!          + 2*ham%kaniso_diff(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+         !!!          + 2*ham%kaniso_diff(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          !!!    endif
          !!!    ! When both Cubic and Uniaxial are switched on
@@ -839,15 +839,15 @@ contains
          !!!       aw2=ham%kaniso_diff(2,iflip)*ham%sb_diff(iflip)
          !!!       totfield(1) = totfield(1) &
          !!!       + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-         !!!       + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+         !!!       + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
          !!!       totfield(2) = totfield(2) &
          !!!          + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-         !!!          + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+         !!!          + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
          !!!       totfield(3) = totfield(3) &
          !!!          + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-         !!!          + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+         !!!          + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          !!!    endif
          !!! endif
          

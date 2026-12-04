@@ -415,15 +415,15 @@ contains
             do k=1,Mensemble
                ttx(k) = ttx(k)  &
                   + 2.0d0*kaniso(1,i)*emomM(1,i,k)*(emomM(2,i,k)**2+emomM(3,i,k)**2) &
-                  + 2.0d0*kaniso(2,i)+emomM(1,i,k)*emomM(2,i,k)**2*emomM(3,i,k)**2
+                  + 2.0d0*kaniso(2,i)*emomM(1,i,k)*emomM(2,i,k)**2*emomM(3,i,k)**2
 
                tty(k) = tty(k)  &
                   + 2.0d0*kaniso(1,i)*emomM(2,i,k)*(emomM(3,i,k)**2+emomM(1,i,k)**2) &
-                  + 2.0d0*kaniso(2,i)+emomM(2,i,k)*emomM(3,i,k)**2*emomM(1,i,k)**2
+                  + 2.0d0*kaniso(2,i)*emomM(2,i,k)*emomM(3,i,k)**2*emomM(1,i,k)**2
 
                ttz(k) = ttz(k)  &
                   + 2.0d0*kaniso(1,i)*emomM(3,i,k)*(emomM(1,i,k)**2+emomM(2,i,k)**2) &
-                  + 2.0d0*kaniso(2,i)+emomM(3,i,k)*emomM(1,i,k)**2*emomM(2,i,k)**2
+                  + 2.0d0*kaniso(2,i)*emomM(3,i,k)*emomM(1,i,k)**2*emomM(2,i,k)**2
 
             end do
             !!     endif

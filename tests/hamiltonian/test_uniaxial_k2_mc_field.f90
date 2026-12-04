@@ -51,11 +51,48 @@ program test_uniaxial_k2_mc_field
    end do
    call check_vector(expected_fd,expected,'finite-difference K1/K2 energy derivative')
 
+   call check_cubic_type(2)
+   call check_cubic_type(7)
+
    call clear_hamiltonian()
    if (failures /= 0) error stop 'Uniaxial K2 MC field parity failed'
    write(*,'(a)') 'Uniaxial K2 MC field parity passed'
 
 contains
+
+   subroutine check_cubic_type(anisotropy_type)
+      integer, intent(in) :: anisotropy_type
+      real(dblprec) :: finite_difference(3), plus_energy, minus_energy
+      integer :: axis
+
+      ham%taniso(1)=anisotropy_type
+      ham%sb(1)=0.63_dblprec
+      ham_inp%mult_axis='Y'
+      expected=0.0_dblprec
+      do axis=1,3
+         trial=spins(:,1,1)
+         trial(axis)=trial(axis)+fd_step
+         plus_energy=canonical_onsite_energy(1,trial,ham_inp%mult_axis)
+         trial=spins(:,1,1)
+         trial(axis)=trial(axis)-fd_step
+         minus_energy=canonical_onsite_energy(1,trial,ham_inp%mult_axis)
+         finite_difference(axis)=-(plus_energy-minus_energy)/(2.0_dblprec*fd_step)
+      end do
+
+      field=0.0_dblprec
+      call effective_field_atom_with_terms(1,1,natom,nensemble,spins,magnitudes,external_field,time_field, &
+         field,field1,field2,energy,.true.,term_fields=terms)
+      call check_vector(terms(:,HAM_TERM_ANISOTROPY),finite_difference,'production cubic K2 field')
+
+      mc_field=0.0_dblprec
+      call calculate_efield(natom,nensemble,1,0,0,0,0,0,0,0,spins,directions,'Y',1,external_field(:,1,1), &
+         'N',1,mc_field,'N',1)
+      call check_vector(mc_field,finite_difference,'MonteCarlo cubic K2 heat-bath field')
+
+      tensor_field=0.0_dblprec
+      call calculate_efield_tensor(natom,nensemble,0,0,spins,'Y',1,external_field(:,1,1),1,tensor_field,0,1)
+      call check_vector(tensor_field,finite_difference,'MonteCarlo cubic K2 tensor field')
+   end subroutine check_cubic_type
 
    subroutine initialize()
       ham_inp%do_jtensor=0
