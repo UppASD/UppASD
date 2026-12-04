@@ -114,9 +114,17 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
         if len(values) != 7 or values[0].startswith("#"):
             continue
         iteration, atom, ensemble = map(int, values[:3])
-        blocks.setdefault((iteration, ensemble), {})[atom] = tuple(map(float, values[3:6]))
-    complete = [(iteration, ensemble, fields) for (iteration, ensemble), fields in blocks.items()
-                if len(fields) == natom]
+        block = blocks.setdefault((iteration, ensemble), {})
+        if atom in block:
+            raise AssertionError(
+                f"{name}: duplicate atom {atom} in field block {(iteration, ensemble)}")
+        block[atom] = tuple(map(float, values[3:6]))
+    expected_atoms = set(range(1, natom + 1))
+    incomplete = {key: sorted(expected_atoms - set(fields))
+                  for key, fields in blocks.items() if set(fields) != expected_atoms}
+    if incomplete:
+        raise AssertionError(f"{name}: incomplete field blocks in {field_path}: {incomplete}")
+    complete = [(iteration, ensemble, fields) for (iteration, ensemble), fields in blocks.items()]
     if not complete:
         raise AssertionError(f"{name}: no complete field sample in {field_path}")
     # GPU writers can enqueue the initial and final samples in either order.
