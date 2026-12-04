@@ -169,6 +169,36 @@ def main() -> None:
         parent = Path(temporary)
         maximum_field = maximum_energy = maximum_exchange_delta = 0.0
 
+        # T6 tin-foil uniform mode: conducting Ewald must produce
+        # B=(4*pi/3)M for the periodic k=0 convention.
+        uniform_moment = (1.0, -0.2, 0.4)
+        tin_dir, _ = launch(binary, parent, "t6_tinfoil_uniform", {
+            "simid": "t6foil", "gpu_dipole_mode": "EWALD3D_FFT"})
+        tin_field = final_fields(tin_dir, "t6foil", 1)[0]
+        # The fixture's primitive cubic volume is 3^3 in alat units, so its
+        # uniform magnetization density is the moment divided by that volume.
+        tin_volume = 27.0
+        tin_scale = PREFAC * (4.0 * math.pi / 3.0) / tin_volume
+        for component, moment in enumerate(uniform_moment):
+            maximum_field = max(maximum_field, require_close(
+                f"T6 tin-foil B[{component}] (T)", tin_field[component], tin_scale * moment))
+        tin_energy = final_energy(tin_dir, "t6foil")
+        tin_energy_expected = (-0.5 * (4.0 * math.pi / 3.0) / tin_volume *
+                               sum(moment * moment for moment in uniform_moment) * PREFAC * MU_B / MRY)
+        maximum_energy = max(maximum_energy,
+            require_close("T6 tin-foil total energy (mRy/atom)", tin_energy[1], tin_energy_expected),
+            require_close("T6 tin-foil Dip energy (mRy/atom)", tin_energy[8], tin_energy_expected))
+
+        # T6 open cube: cubic symmetry makes the mean dipole energy of a
+        # uniform state zero; this exercises OPEN_FFT in the production run.
+        cube_dir, _ = launch(binary, parent, "t6_open_cube", {
+            "simid": "t6cube", "ncell": "3 3 3", "BC": "0 0 0",
+            "gpu_dipole_mode": "OPEN_FFT"})
+        cube_energy = final_energy(cube_dir, "t6cube")
+        for label, value in (("total", cube_energy[1]), ("Dip", cube_energy[8])):
+            if abs(value) > 1.0e-28:
+                raise AssertionError(f"T6 open cube {label} mean energy is not zero: {value:.17e} mRy/atom")
+
         # SDEalgh=5 executes the predictor/corrector path.  The M=1 fixture
         # checks the production Tesla scatter and measurement energy boundary.
         run_dir, _ = launch(binary, parent, "dipole_111", {"simid": "wp5_111"})
@@ -282,7 +312,8 @@ def main() -> None:
                         environment={"UPPASD_GPU_TEST_FREE_BYTES": "1", "UPPASD_GPU_SKIP_BUDGET": ""})
 
         print("wp5-e2e max_field_tesla_error={:.17g} max_energy_mry_error={:.17g} "
-              "max_exchange_delta_error={:.17g}".format(maximum_field, maximum_energy, maximum_exchange_delta))
+              "max_exchange_delta_error={:.17g} T6_open_cube_energy={:.17g}".format(
+                  maximum_field, maximum_energy, maximum_exchange_delta, cube_energy[8]))
 
 
 if __name__ == "__main__":
