@@ -1169,6 +1169,15 @@ if(BUILD_TESTING)
          TIMEOUT 180
          ENVIRONMENT "OMP_NUM_THREADS=1")
 
+      add_test(NAME dipole-p0-t4-time-order
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_p0_t4_dynamics.py
+                 --binary ${TestBinary} --include-gpu)
+      set_tests_properties(dipole-p0-t4-time-order PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
       add_test(NAME gpu-energy-column-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py
                  --binary ${TestBinary})
