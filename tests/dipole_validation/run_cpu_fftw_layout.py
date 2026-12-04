@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import re
 
 
 HERE = Path(__file__).resolve().parent
@@ -137,30 +138,71 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
     return fields, dip_energy
 
 
+def gpu_available() -> bool:
+    for tool, args in (("nvidia-smi", ["-L"]), ("rocminfo", [])):
+        executable = shutil.which(tool)
+        if executable:
+            result = subprocess.run([executable, *args], capture_output=True, timeout=10, text=True)
+            if result.returncode == 0:
+                if tool == "nvidia-smi" and any(line.startswith("GPU ") for line in result.stdout.splitlines()):
+                    return True
+                if tool == "rocminfo" and re.search(r"\bName:\s*gfx[0-9a-f]+", result.stdout, re.IGNORECASE):
+                    return True
+    return False
+
+
+def compare(name: str, expected_fields, expected_energy, actual_fields, actual_energy) -> tuple[float, float]:
+    field_scale = max(abs(value) for vector in expected_fields for value in vector)
+    field_error = max(abs(a - b) for va, vb in zip(expected_fields, actual_fields)
+                      for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)
+    energy_error = abs(expected_energy - actual_energy) / max(abs(expected_energy), 1.0e-300)
+    # befftot is printed with eight significant digits; this bound is just
+    # above its worst-case relative quantization error.
+    tolerance = 5.0e-8
+    if field_error > tolerance or energy_error > tolerance:
+        raise AssertionError(f"{name}: field relative error={field_error:.3e}, energy relative error={energy_error:.3e}")
+    print(f"PASS {name}: field {field_error:.2e}, energy {energy_error:.2e}")
+    return field_error, energy_error
+
+
 def main() -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--include-gpu", action="store_true",
+                        help="also run production OPEN_FFT on the GPU")
     args = parser.parse_args()
     binary = args.binary.resolve()
     if not binary.is_file():
         raise SystemExit(f"missing executable: {binary}")
+    if args.include_gpu and not gpu_available():
+        print("SKIP: no visible CUDA or HIP device")
+        return 77
 
     with tempfile.TemporaryDirectory(prefix="uppasd-cpu-fftw-layout-") as temporary:
         root = Path(temporary)
         for case_index, (shape, basis) in enumerate(CASES):
             direct_fields, direct_energy = write_case(root, binary, shape, basis, 1, 1200 + case_index)
             fft_fields, fft_energy = write_case(root, binary, shape, basis, 3, 1200 + case_index)
-            field_scale = max(abs(value) for vector in direct_fields for value in vector)
-            field_error = max(abs(a - b) for va, vb in zip(direct_fields, fft_fields)
-                              for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)
-            energy_error = abs(direct_energy - fft_energy) / max(abs(direct_energy), 1.0e-300)
-            if field_error >= 1.0e-7 or energy_error >= 1.0e-7:
-                raise AssertionError(
-                    f"{shape} basis={basis}: relative field error={field_error:.3e}, "
-                    f"relative Dip-energy error={energy_error:.3e}")
-            print(f"PASS {shape} basis={basis}: field {field_error:.2e}, energy {energy_error:.2e}")
+            prefix = f"{shape} basis={basis}"
+            if basis == 1:
+                macro_fields, macro_energy = write_case(root, binary, shape, basis, 2, 1200 + case_index,
+                                                         macro_block=(1, 1, 1))
+                compare(f"{prefix} do_dip=2 block1", direct_fields, direct_energy, macro_fields, macro_energy)
+            compare(f"{prefix} do_dip=3", direct_fields, direct_energy, fft_fields, fft_energy)
+            if args.include_gpu:
+                gpu_fields, _ = write_case(
+                    root, binary, shape, basis, 0, 1200 + case_index,
+                    gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="N",
+                    macro_block=(1, 1, 1))
+                energy_root = root / "gpu-energy"
+                energy_root.mkdir(exist_ok=True)
+                _, gpu_energy = write_case(
+                    energy_root, binary, shape, basis, 0, 1200 + case_index,
+                    gpu_mode="OPEN_FFT", do_gpu="Y", gpu_measurements="Y",
+                    macro_block=(1, 1, 1))
+                compare(f"{prefix} GPU OPEN_FFT", direct_fields, direct_energy, gpu_fields, gpu_energy)
     return 0
 
 

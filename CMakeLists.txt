@@ -1160,6 +1160,15 @@ if(BUILD_TESTING)
          TIMEOUT 120
          ENVIRONMENT "OMP_NUM_THREADS=1")
 
+      add_test(NAME dipole-p0-t1-cross-mode-matrix
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
+                 --binary ${TestBinary} --include-gpu)
+      set_tests_properties(dipole-p0-t1-cross-mode-matrix PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
       add_test(NAME gpu-energy-column-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py
                  --binary ${TestBinary})
