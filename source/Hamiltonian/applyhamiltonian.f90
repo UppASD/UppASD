@@ -108,14 +108,12 @@ contains
          ! Dzyaloshinskii-Moriya term
          if(do_dm==1) then
             do j=1,dmlistsize(i)
-               if(dmlist(j,i)>0) then
-                  ttx(k) = ttx(k) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
-                     dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
-                  tty(k) = tty(k) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
-                     dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
-                  ttz(k) = ttz(k) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
-                     dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
-               endif
+               ttx(k) = ttx(k) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
+                  dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
+               tty(k) = tty(k) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
+                  dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
+               ttz(k) = ttz(k) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
+                  dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
             end do
          end if
 
@@ -679,14 +677,12 @@ contains
          ! Dzyaloshinskii-Moriya term
          if(do_dm==1) then
             do j=1,dmlistsize(i)
-               if(dmlist(j,i)>0) then
-                  ttx(k) = ttx(k) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
-                     dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
-                  tty(k) = tty(k) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
-                     dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
-                  ttz(k) = ttz(k) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
-                     dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
-               endif
+               ttx(k) = ttx(k) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
+                  dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
+               tty(k) = tty(k) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
+                  dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
+               ttz(k) = ttz(k) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
+                  dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
             end do
          end if
 

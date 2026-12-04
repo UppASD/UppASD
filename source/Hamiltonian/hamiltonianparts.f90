@@ -62,14 +62,12 @@ contains
 
       ! Dzyaloshinskii_moriya term
       do j=1,dmlistsize(i)
-         if (dmlist(j,i)>0) then
-            field(1) = field(1) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
-               dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
-            field(2) = field(2) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
-               dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
-            field(3) = field(3) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
-               dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
-         endif
+         field(1) = field(1) - dm_vect(3,j,i)*emomM(2,dmlist(j,i),k) +&
+            dm_vect(2,j,i)*emomM(3,dmlist(j,i),k)
+         field(2) = field(2) - dm_vect(1,j,i)*emomM(3,dmlist(j,i),k) +&
+            dm_vect(3,j,i)*emomM(1,dmlist(j,i),k)
+         field(3) = field(3) - dm_vect(2,j,i)*emomM(1,dmlist(j,i),k) +&
+            dm_vect(1,j,i)*emomM(2,dmlist(j,i),k)
       end do
 
    end subroutine dzyaloshinskii_moriya_field
