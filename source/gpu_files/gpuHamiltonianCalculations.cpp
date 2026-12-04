@@ -198,9 +198,11 @@ private:
    const unsigned int* size;
    unsigned int* aham;
    unsigned int mnn;
+   bool couplingsArePerSite;
 
 public:
-   SetupNeighbourListDM(DMinteraction& dm, HamRed& redHam) {
+   SetupNeighbourListDM(DMinteraction& dm, HamRed& redHam, bool couplingsArePerSite)
+       : couplingsArePerSite(couplingsArePerSite) {
       coup = dm.interaction.data();
       size = dm.neighbourCount.data();
       pos = dm.neighbourPos.data();
@@ -212,25 +214,16 @@ public:
       // Phil's
       unsigned int rsite = aham[site] - 1;
       const unsigned int mySize = size[rsite];
-      if(site < NH) {
-         for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize && pos[site * mnn + i] != 0) {
-               pos[site * mnn + i]--;
-            } else {
-               pos[site * mnn + i] = 0;
-
-               // Dimension of the DM vector: (dim1,dim2,dim3)  <--> (3,mnn,N)
+      for(unsigned int i = 0; i < mnn; i++) {
+         if(i < mySize && pos[site * mnn + i] != 0) {
+            pos[site * mnn + i]--;
+         } else {
+            pos[site * mnn + i] = 0;
+            if(couplingsArePerSite && site < NH) {
+               // In the unreduced layout every site's DM vectors are private.
                coup[0 + 3 * i + rsite * mnn * 3] = (real)0.0;
                coup[1 + 3 * i + rsite * mnn * 3] = (real)0.0;
                coup[2 + 3 * i + rsite * mnn * 3] = (real)0.0;
-            }
-         }
-      } else {
-         for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize && pos[site * mnn + i] != 0) {
-               pos[site * mnn + i]--;
-            } else {
-               pos[site * mnn + i] = 0;
             }
          }
       }
@@ -858,7 +851,7 @@ else{
          return false;
       }
       if(!gpuHamiltonian.neighbourListsPrepared) {
-         parallel.gpuSiteCall(SetupNeighbourListDM(dm, redHam));
+         parallel.gpuSiteCall(SetupNeighbourListDM(dm, redHam, SimParam.N == SimParam.NH));
       }
    }
 

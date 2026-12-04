@@ -271,10 +271,13 @@ contains
       if(flag>0) then
          allocate(ham%dmlistsize(nHam),stat=i_stat)
          call memocc(i_stat,product(shape(ham%dmlistsize))*kind(ham%dmlistsize),'dmlistsize','allocate_dmhamiltoniandata')
+         ham%dmlistsize=0
          allocate(ham%dmlist(max_no_dmneigh,Natom),stat=i_stat)
          call memocc(i_stat,product(shape(ham%dmlist))*kind(ham%dmlist),'dmlist','allocate_dmhamiltoniandata')
+         ham%dmlist=0
          allocate(ham%dm_vect(3,max_no_dmneigh,nHam),stat=i_stat)
          call memocc(i_stat,product(shape(ham%dm_vect))*kind(ham%dm_vect),'dm_vect','allocate_dmhamiltoniandata')
+         ham%dm_vect=0.0_dblprec
       else
          i_all=-product(shape(ham%dmlistsize))*kind(ham%dmlistsize)
          deallocate(ham%dmlistsize,stat=i_stat)

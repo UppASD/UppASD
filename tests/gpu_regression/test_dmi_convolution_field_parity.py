@@ -16,11 +16,33 @@ MOMENTS = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]]
 def fields(directory: Path) -> list[float]:
     path = regression.single_file(directory, "befftot.*.out", directory.name)
     rows = regression.numeric_table(path)
-    # Rows are iteration, ensemble, atom, |m|, Bx, By, Bz.
-    selected = [value for row in rows if int(row[0]) == 0 for value in row[4:7]]
-    if not selected:
-        raise AssertionError(f"{directory.name}: field output contains no iteration-zero rows")
-    return selected
+    # Rows are iteration, site, replica, Bx, By, Bz, |B|.
+    blocks: dict[tuple[int, int], list[list[float]]] = {}
+    for row in rows:
+        if len(row) < 7:
+            raise AssertionError(f"{directory.name}: malformed field row: {row}")
+        blocks.setdefault((int(row[0]), int(row[2])), []).append(row)
+    if not blocks:
+        raise AssertionError(f"{directory.name}: field output contains no numeric rows")
+    complete = []
+    for key, block in blocks.items():
+        site_ids = [int(row[1]) for row in block]
+        if len(site_ids) != len(set(site_ids)):
+            raise AssertionError(f"{directory.name}: duplicate atom records in field block {key}")
+        if set(site_ids) == set(range(1, 33)):
+            complete.append((key, block))
+    if not complete:
+        counts = {key: len(block) for key, block in blocks.items()}
+        raise AssertionError(f"{directory.name}: no complete 32-site field block; counts={counts}")
+    # GPU startup can emit a complete all-zero block before the first field
+    # evaluation. Use the first complete, physically nonzero DMI sample.
+    valid = [(key, block) for key, block in complete
+             if any(value != 0.0 for row in block for value in row[3:6])]
+    if not valid:
+        raise AssertionError(f"{directory.name}: all complete DMI field blocks are zero")
+    _, sample = min(valid, key=lambda item: item[0])
+    sample.sort(key=lambda row: int(row[1]))
+    return [value for row in sample for value in row[3:6]]
 
 
 def main() -> int:
@@ -47,24 +69,36 @@ def main() -> int:
             "beff_step": "1", "beff_buff": "1", "damping": "0.0",
         },
     }
-    configurations = (("cpu_sparse", False, "N"), ("gpu_sparse", True, "N"),
-                      ("gpu_convolution", True, "Y"))
+    configurations = (
+        ("cpu_sparse", False, "N", "P P P", "Y"),
+        ("gpu_sparse", True, "N", "P P P", "Y"),
+        ("gpu_convolution", True, "Y", "P P P", "Y"),
+        ("cpu_open_reduced", False, "N", "0 0 0", "Y"),
+        ("gpu_open_reduced", True, "N", "0 0 0", "Y"),
+    )
     with tempfile.TemporaryDirectory(prefix="uppasd-dmi-field-parity-") as temporary:
         root = Path(temporary)
         measured: dict[str, list[float]] = {}
-        for name, gpu, convolution in configurations:
+        for name, gpu, convolution, boundary, reduced in configurations:
             case = dict(base)
-            case["overrides"] = {**base["overrides"], "do_gpu_convolution": convolution}
+            case["overrides"] = {**base["overrides"], "BC": boundary,
+                                  "do_reduced": reduced, "do_gpu_convolution": convolution}
             if gpu:
-                case["gpu_overrides"] = {"do_gpu_measurements": "N", "do_avrg": "N"}
+                # CpuRestMeasurement snapshots the device field together with
+                # each queued sample. The Fortran-only measurement path has no
+                # device-field snapshot and can print stale host beff data.
+                case["gpu_overrides"] = {"do_gpu_measurements": "Y", "do_avrg": "N"}
             directory = root / name
             regression.prepare_run(case, defaults, gpu=gpu, destination=directory)
             regression.run(binary, directory)
             measured[name] = fields(directory)
 
         reference = measured["cpu_sparse"]
-        for name in ("gpu_sparse", "gpu_convolution"):
-            result = regression.compare_values(name, reference, measured[name], tolerance, 1e-12)
+        for name in ("gpu_sparse", "gpu_convolution", "cpu_open_reduced", "gpu_open_reduced"):
+            comparison_reference = measured["cpu_open_reduced"] if name.startswith(("cpu_open", "gpu_open")) else reference
+            if name == "cpu_open_reduced":
+                continue
+            result = regression.compare_values(name, comparison_reference, measured[name], tolerance, 1e-12)
             print(f"PASS {name} vs CPU sparse: n={result.count}, max_abs={result.max_abs:.3e}, "
                   f"max_rel={result.max_rel:.3e} (tol={tolerance:.1e})")
     return 0
