@@ -1,4 +1,5 @@
 #include "gpuThermfield.hpp"
+#include "gpuTestHooks.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include "base.hpp"
@@ -92,7 +93,7 @@ void GpuThermfield::randomize(const GpuTensor<real, 2>& mmom) {
                                                 static_cast<real>(0.0), static_cast<real>(1.0)));
    stopwatch.add("RNG");
    parallel.gpuAtomSiteCall(SetupField(field, randomValues, sigmaFactor, mmom));
-   if(std::getenv("UPPASD_GPU_TEST_TRACE_THERMAL_FIELD")) {
+   if(gpuTestHooks().traceThermalField) {
       GPU_STREAM_SYNC(parallel.getWorkStream());
       real first[3]{};
       GPU_MEMCPY(first, field.data(), sizeof(first), GPU_MEMCPY_DEVICE_TO_HOST);

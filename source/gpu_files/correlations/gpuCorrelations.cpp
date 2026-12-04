@@ -12,6 +12,7 @@
 
 #include <correlation_kernels.hpp>
 #include "gpuCorrelations.hpp"
+#include "../gpuTestHooks.hpp"
 #include "gpuParallelizationHelper.hpp"
 
 namespace {
@@ -207,7 +208,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
     switch (do_sc) {
     case 'C':
         if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
-            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
+            if(gpuTestHooks().traceStaticSq) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
             GPUSqFinalSum_stat <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, blQ.x);
             n_samples++;
@@ -246,7 +247,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
     case 'Y':
         if (((curstep % sc_step) == 0) && curstep > 0 && ((curstep - 1) % sc_sep) == 0 &&
             t_cur < static_cast<unsigned int>(sc_max_nstep)) {
-            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
+            if(gpuTestHooks().traceStaticSq) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             both_flag = 2;
 
             // Record metadata for time-domain sample
@@ -293,7 +294,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
             }
         }
         else if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
-            if(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ")) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
+            if(gpuTestHooks().traceStaticSq) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
             both_flag = 0;
 
             // Static-only sample: writes sc.q only (both_flag==0 skips the qt slice),

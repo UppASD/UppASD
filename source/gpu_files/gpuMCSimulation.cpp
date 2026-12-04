@@ -5,6 +5,7 @@
 #include "gpuMetropolis.hpp"
 #include "gpuMetropolis_bruteforce.hpp"
 #include "gpuParallelizationHelper.hpp"
+#include "gpuTestHooks.hpp"
 #include "gpuSimulation.hpp"
 #include "gpuStructures.hpp"
 #include "fortranData.hpp"
@@ -28,7 +29,7 @@ namespace {
 constexpr unsigned long long MeasurementMcSeedOffset = 0x9E3779B97F4A7C15ULL;
 
 unsigned long long measurementMcSeedOffset() {
-   return std::getenv("UPPASD_GPU_TEST_DISABLE_PHASE_SEED_OFFSET") != nullptr
+   return gpuTestHooks().disablePhaseSeedOffset
       ? 0ULL : MeasurementMcSeedOffset;
 }
 

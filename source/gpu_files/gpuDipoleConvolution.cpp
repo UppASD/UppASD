@@ -1,4 +1,5 @@
 #include "gpuDipoleConvolution.hpp"
+#include "gpuTestHooks.hpp"
 
 #include "gpuFftWrapper.hpp"
 #include "real_type.h"
@@ -975,7 +976,7 @@ void GpuDipoleConvolution::accumulateEnergy(GpuTensor<real, 2>& energyM, std::si
    if(stopwatch) stopwatch->add("energy reduction");
    // Acceptance-only trace seam.  Normal field evaluation never enters this
    // branch and therefore remains free of host synchronization.
-   if(std::getenv("UPPASD_GPU_TEST_TRACE_DIP_ENERGY")) {
+   if(gpuTestHooks().traceDipEnergy) {
       if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS)
          throw std::runtime_error("GPU dipole energy trace synchronization failed");
       std::vector<real> trace(desc.ensembles * 7);

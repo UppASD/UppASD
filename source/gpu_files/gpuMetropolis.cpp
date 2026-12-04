@@ -6,6 +6,7 @@
 #include "gpuStructures.hpp"
 #include "gpuMetropolis.hpp"
 #include "fortranData.hpp"
+#include "gpuTestHooks.hpp"
 #include <cstdlib>
 #include <cstdio>
 #include "thrust/device_vector.h"
@@ -355,7 +356,7 @@ void GpuMetropolis::rnd_init(unsigned long long phaseSeedOffset) {
     }
     seed += phaseSeedOffset;
     if(seed == 0ULL) seed = 1ULL;
-    if(std::getenv("UPPASD_GPU_TEST_TRACE_MC_SEED") != nullptr) {
+    if(gpuTestHooks().traceMcSeed) {
         std::printf("GPU_TEST_MC_RNG_SEED %llu %llu\n", seed, phaseSeedOffset);
     }
     InitGenerator<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
