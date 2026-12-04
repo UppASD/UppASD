@@ -46,6 +46,10 @@
      "restart_moments": [[0.0, 0.0, 1.0]],
      "cpu_overrides": {"do_gpu_llg": "N"},
      "gpu_overrides": {"do_gpu_measurements": "Y"},
-     "overrides": {"mode": "S", "do_dip": "0", "do_gpu_mc": "N", "hfield": "0.0 0.0 0.12", "plotenergy": "1"}}
+     "overrides": {"mode": "S", "do_dip": "0", "do_gpu_mc": "N", "hfield": "0.0 0.0 0.12", "plotenergy": "1"}},
+    {"name": "scalar_ip_schedule", "fixture": "tests/dipole_validation/wp5_e2e", "steps": 1,
+     "restart_moments": [[0.0, 0.0, 1.0]],
+     "compare": ["restart", "energy"],
+     "overrides": {"mode": "S", "do_dip": "0", "do_gpu_mc": "N", "ip_temp": "0.0", "ip_nstep": "2"}}
   ]
 }
