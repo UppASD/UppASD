@@ -1084,6 +1084,33 @@ if(BUILD_TESTING)
          set(DIPOLE_GPU_LABEL hip)
       endif()
 
+      add_test(NAME gpu-sparse-fallback-guard
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_sparse_fallback_guard.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-sparse-fallback-guard PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 60
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
+      add_test(NAME gpu-phase-thermal-rng
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_phase_thermal_rng.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-phase-thermal-rng PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-dmi-convolution-field-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_dmi_convolution_field_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-dmi-convolution-field-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
       # Independent GPU DMI dimer oracle; the helper is part of the ordinary
       # GPU Hamiltonian device layer, independent of the removed runtime.
       add_executable(gpu_dmi_dimer_tests
