@@ -16,6 +16,7 @@
 #include "gpuLatticeConvolutionHamiltonian.hpp"
 #include "gpuDipoleConvolution.hpp"
 #include "gpuHamiltonianCalculations.hpp"
+#include "gpuTestHooks.hpp"
 #include "measurement/gpuMeasurement.hpp"
 #include "correlations/gpuCorrelations.hpp"
 #include <algorithm>
@@ -399,6 +400,26 @@ std::size_t convolutionSparseInputsBytes(const Flag& F, const SimulationParamete
    return b;
 }
 
+void printConvolutionSparseInputs(const Flag& F, const SimulationParameters& P, bool is_mc) {
+   if(is_mc) return;
+   const std::size_t N = P.N, NH = P.NH, mnn = P.mnn, mnndm = P.mnndm;
+   const auto print = [](const char* name, std::size_t bytes) {
+      std::printf("Gpu:   sparse input %-34s %zu B\n", name, bytes);
+   };
+   print("nlist", N * mnn * sizeof(unsigned int));
+   print("nlistsize", NH * sizeof(unsigned int));
+   if(F.do_jtensor) {
+      print("j_tensor", NH * 9 * mnn * sizeof(real));
+   } else {
+      print("ncoup", NH * mnn * sizeof(real));
+      if(F.do_dm) {
+         print("dmvect", 3 * mnndm * NH * sizeof(real));
+         print("dmlist", mnndm * N * sizeof(unsigned int));
+         print("dmlistsize", NH * sizeof(unsigned int));
+      }
+   }
+}
+
 std::size_t latticeBytes(const Flag& F, const SimulationParameters& P, bool is_mc) {
    const std::size_t nm3 = 3 * P.N * P.M, nm = P.N * P.M;
    std::size_t b = 5 * nm3 * sizeof(real);                   // beff,b2eff,emomM,emom,emom2
@@ -508,9 +529,24 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       for(const auto& line : lines)
          std::printf("Gpu:   %-40s %zu B\n", line.name, line.bytes);
       if(willUseConvolution(P)) {
+         const std::size_t cells = P.N1 * P.N2 * P.N3;
+         const std::size_t spectral = (P.N1 / 2 + 1) * P.N2 * P.N3;
+         const std::size_t fieldBatches = 3 * P.NA * P.M;
+         const std::size_t kernelBatches = 9 * P.NA * P.NA;
+         const auto printAllocation = [](const char* name, std::size_t bytes) {
+            std::printf("Gpu:   convolution tensor %-28s %zu B\n", name, bytes);
+         };
+         printAllocation("field_real", cells * fieldBatches * sizeof(real));
+         printAllocation("spin_fft", spectral * fieldBatches * sizeof(GpuFftComplex));
+         printAllocation("field_fft", spectral * fieldBatches * sizeof(GpuFftComplex));
+         printAllocation("kernel_fft", spectral * kernelBatches * sizeof(GpuFftComplex));
+         printAllocation("kernel_real (setup only)", cells * kernelBatches * sizeof(real));
+         printAllocation("geometry + interaction_rij",
+                         (9 + 3 * P.NA + 3 * P.NA * P.mnn) * sizeof(real));
          const std::size_t staging = GpuLatticeConvolutionHamiltonian::estimateBytes(P) -
                                      GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P);
          const std::size_t sparse = is_mc ? 0 : convolutionSparseInputsBytes(F, P);
+         printConvolutionSparseInputs(F, P, is_mc);
          std::printf("Gpu:   %-40s %zu B\n", "FFT convolution steady-state",
                      GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P));
          std::printf("Gpu:   %-40s %zu B\n", "releasable convolution staging", staging);
@@ -529,17 +565,13 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
    // prove that the rejection happens before the normal allocation phase.
    // It is intentionally opt-in and has no effect on normal evaluations.
    bool effectiveHaveInfo = haveInfo;
-   if(const char* testFree = std::getenv("UPPASD_GPU_TEST_FREE_BYTES")) {
-      char* end = nullptr;
-      const unsigned long long parsed = std::strtoull(testFree, &end, 10);
-      if(end != testFree && *end == '\0' && parsed > 0) {
-         freeB = static_cast<std::size_t>(parsed);
+   const auto& testHooks = gpuTestHooks();
+   if(testHooks.hasFreeBytes) {
+         freeB = static_cast<std::size_t>(testHooks.freeBytes);
          totalB = std::max(totalB, freeB);
          effectiveHaveInfo = true;
-      }
    }
-   const char* skip = std::getenv("UPPASD_GPU_SKIP_BUDGET");
-   const bool bypass = (skip != nullptr && skip[0] != '\0');
+   const bool bypass = testHooks.skipBudget;
    const bool overBudget = effectiveHaveInfo && (static_cast<double>(total) > 0.90 * static_cast<double>(freeB));
 
    if(overBudget && !bypass) {
@@ -586,6 +618,7 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
 } // namespace
 
 bool GpuSimulation::initiateMatrices(int is_mc) {
+    initializeGpuTestHooks();
    runIsMC = (is_mc != 0);
    if(runIsMC && FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) {
       throw std::runtime_error("GPU EWALD3D_FFT is not available with GPU Monte Carlo");

@@ -6,6 +6,7 @@
 #include "gpuHamiltonianCalculations.hpp"
 #include "gpuMomentUpdater.hpp"
 #include "gpuSimulation.hpp"
+#include "gpuTestHooks.hpp"
 #include "gpuStructures.hpp"
 #include "gpuStructures.hpp"
 #include "fortranData.hpp"
@@ -30,7 +31,7 @@ namespace {
 constexpr std::uint64_t MeasurementThermalSeedOffset = 0x9E3779B97F4A7C15ULL;
 
 void reportTestDeviceMemory(const char* stage) {
-   if(std::getenv("UPPASD_GPU_TEST_MEM_SNAPSHOT") == nullptr) return;
+   if(!gpuTestHooks().memSnapshot) return;
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
    std::size_t free_bytes = 0, total_bytes = 0;
@@ -38,6 +39,7 @@ void reportTestDeviceMemory(const char* stage) {
    if(status == GPU_SUCCESS) {
       std::printf("GPU_MEM_SNAPSHOT %s free=%zu total=%zu used=%zu\n", stage, free_bytes,
                   total_bytes, total_bytes - free_bytes);
+      TensorMemoryTracker::print_device_inventory(stage);
    } else {
       std::printf("GPU_MEM_SNAPSHOT %s failed=%s\n", stage, GPU_GET_ERROR_STRING(status));
    }
@@ -250,7 +252,7 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
             gpuSim.Flags, gpuSim.SimParam, gpuSim.cpuCorrelations, mqueue);
 
    // Initiate integrator and Hamiltonian
-   const bool disableTestSeedOffset = std::getenv("UPPASD_GPU_TEST_DISABLE_PHASE_SEED_OFFSET") != nullptr;
+   const bool disableTestSeedOffset = gpuTestHooks().disablePhaseSeedOffset;
    const auto phaseSeedOffset = disableTestSeedOffset ? 0ULL : MeasurementThermalSeedOffset;
    if(!integrator.initiate(gpuSim.SimParam, phaseSeedOffset)) {  // TODO
       std::fprintf(stderr, "GpuSDSimulation: integrator failed to initiate!\n");
@@ -264,8 +266,14 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
 
    // Exercise the post-release sparse-launch guard from the GPU regression.
    // This is intentionally opt-in and runs before the normal SD loop.
-   if(std::getenv("UPPASD_GPU_TEST_FORCE_SPARSE_FALLBACK")) {
+   if(gpuTestHooks().forceSparseFallback) {
       hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, false, true, true);
+   }
+   if(gpuTestHooks().reportDmiLayout) {
+      std::printf("GPU_TEST_DMI_LAYOUT N=%zu NH=%zu do_reduced=%c BC=%c%c%c\n",
+                  gpuSim.SimParam.N, gpuSim.SimParam.NH, gpuSim.SimParam.NH < gpuSim.SimParam.N ? 'Y' : 'N',
+                  gpuSim.SimParam.BC1,
+                  gpuSim.SimParam.BC2, gpuSim.SimParam.BC3);
    }
 
    // TEMPORARY PRINTING

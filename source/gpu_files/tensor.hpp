@@ -9,6 +9,8 @@
 #include <iostream>
 #include <memory>
 #include <type_traits>
+#include <sstream>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -444,7 +446,10 @@ public:
    __host__ void Allocate(const Extents<dim>& ext) {
       IndexBase<T, dim>::SetExtents(ext);
       ASSERT_GPU(GPU_MALLOC(&data_, size() * sizeof(T)));
-      TensorMemoryTracker::add_device(static_cast<size_t>(size()) * sizeof(T));
+      std::ostringstream shape;
+      for(index_t d = 0; d < dim; ++d) shape << (d == 0 ? "" : "x") << extent(d);
+      TensorMemoryTracker::add_device_tensor(data_, static_cast<int64_t>(size() * sizeof(T)),
+                                             typeid(T).name(), shape.str());
    }
 
 
@@ -455,7 +460,7 @@ public:
 
 
    __host__ void Free() {
-      TensorMemoryTracker::remove_device(static_cast<size_t>(size()) * sizeof(T));
+      TensorMemoryTracker::remove_device_tensor(data_, static_cast<int64_t>(size() * sizeof(T)));
       IndexBase<T, dim>::SetExtents(Extents<dim>{});
       ASSERT_GPU(GPU_FREE(data_));
    }

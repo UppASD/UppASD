@@ -72,6 +72,15 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
     estimates = RELEASE_ESTIMATE.findall(completed.stdout)
     sparse = SPARSE_ESTIMATE.findall(completed.stdout)
     expected_saving = int(estimates[0]) + int(sparse[0]) if estimates and sparse else None
+    print(f"MEMORY_DIAGNOSTICS {destination.name} precision={precision}")
+    for line in completed.stdout.splitlines():
+        if ("planned device tensor inventory" in line or "convolution tensor " in line or
+                "FFT convolution steady-state" in line or "releasable convolution staging" in line or
+                "releasable SD sparse pair inputs" in line or "sparse input " in line or
+                "cuFFT plan workspace" in line or
+                "GPU_MEM_SNAPSHOT" in line or
+                line.startswith("GPU_TENSOR_INVENTORY ") or line.startswith("GPU_TENSOR ")):
+            print(line)
     return snapshots, files, expected_saving
 
 
@@ -138,8 +147,11 @@ def main() -> int:
                 measured_saving = bused - aused
                 if abs(measured_saving - expected_saving) > FFT_WORKAREA_MARGIN_BYTES:
                     raise AssertionError(
-                        f"{stage}: measured saving={measured_saving} B, expected kernel_real staging + "
-                        f"freed sparse arrays={expected_saving} B, margin={FFT_WORKAREA_MARGIN_BYTES} B")
+                        f"{stage}: device-wide saving={measured_saving} B, expected released "
+                        f"kernel_real setup tensor + SD sparse arrays={expected_saving} B, "
+                        f"allocator/FFT-workspace margin={FFT_WORKAREA_MARGIN_BYTES} B. "
+                        "Check the printed per-tensor inventories: a missing kernel_real release "
+                        "must not be hidden by omitting it from the expected estimate.")
                 print(f"  saving check: measured={measured_saving} B expected={expected_saving} B "
                       f"(FFT work-area margin={FFT_WORKAREA_MARGIN_BYTES} B)")
         return 0

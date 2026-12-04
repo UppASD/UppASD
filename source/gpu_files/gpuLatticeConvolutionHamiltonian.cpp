@@ -3,6 +3,8 @@
 #include "base.hpp"
 #include "real_type.h"
 
+#include <cstdio>
+
 namespace {
 
 struct DeviceCellGeometry {
@@ -520,6 +522,15 @@ bool GpuLatticeConvolutionHamiltonian::initiate(const GpuLatticeConvolutionDescr
                                  static_cast<int>(kernel_batches)));
    kernel_plan_created = true;
    assertGpuFft(GPUFFT_SET_STREAM(kernel_plan, stream));
+#if defined(CUDA_V)
+   std::size_t forward_workspace = 0, backward_workspace = 0, kernel_workspace = 0;
+   assertGpuFft(GPUFFT_GET_SIZE(forward_plan, &forward_workspace));
+   assertGpuFft(GPUFFT_GET_SIZE(backward_plan, &backward_workspace));
+   assertGpuFft(GPUFFT_GET_SIZE(kernel_plan, &kernel_workspace));
+   std::printf("Gpu: convolution cuFFT plan workspace forward=%zu B backward=%zu B kernel=%zu B total=%zu B\n",
+               forward_workspace, backward_workspace, kernel_workspace,
+               forward_workspace + backward_workspace + kernel_workspace);
+#endif
 
    initiated = true;
    return true;
