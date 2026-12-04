@@ -31,5 +31,5 @@ plotenergy 1
 
 use_vsl F
 
-do_reduced N
+do_reduced Y
 

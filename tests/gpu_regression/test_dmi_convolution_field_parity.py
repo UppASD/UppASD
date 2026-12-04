@@ -15,7 +15,7 @@ import run as regression
 MOMENTS = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]]
 
 
-def fields(directory: Path) -> list[float]:
+def fields(directory: Path, expected_atoms: int = 32) -> list[float]:
     path = regression.single_file(directory, "befftot.*.out", directory.name)
     rows = regression.numeric_table(path)
     # Rows are iteration, site, replica, Bx, By, Bz, |B|.
@@ -31,7 +31,7 @@ def fields(directory: Path) -> list[float]:
         site_ids = [int(row[1]) for row in block]
         if len(site_ids) != len(set(site_ids)):
             raise AssertionError(f"{directory.name}: duplicate atom records in field block {key}")
-        if set(site_ids) == set(range(1, 33)):
+        if set(site_ids) == set(range(1, expected_atoms + 1)):
             complete.append((key, block))
     if not complete:
         counts = {key: len(block) for key, block in blocks.items()}
@@ -92,13 +92,9 @@ def main() -> int:
                 [str(binary)], cwd=directory, text=True, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, env={**os.environ, "OMP_NUM_THREADS": "1"})
             (directory / "run.log").write_text(completed.stdout)
-            if completed.returncode == 0 or "do_reduced Y requires periodic boundaries" not in completed.stdout:
+            if completed.returncode == 0 or "do_reduced Y shares a type stencil" not in completed.stdout:
                 raise AssertionError(f"{name}: expected reduced open-boundary refusal; log:\n{completed.stdout}")
-            match = re.search(r"N=(\d+) NH=(\d+)", completed.stdout)
-            if match:
-                print(f"INFO {name} refused shared-vector layout: N={match.group(1)} NH={match.group(2)}")
-        if not re.search(r"N=32 NH=1", (root / "cpu_open_reduced" / "run.log").read_text()):
-            raise AssertionError("open do_reduced Y test did not confirm N=32, NH=1")
+            print(f"PASS {name}: incomplete shared stencil refused")
 
         # A one-cell open cluster has NH == N, so do_reduced Y does not use a
         # shared type stencil and must remain supported on CPU and GPU.
@@ -117,6 +113,47 @@ def main() -> int:
             if "Simulation finished" not in (directory / "run.log").read_text():
                 raise AssertionError(f"{name}: expected the one-cell open reduced run to finish")
             print(f"PASS {name}: single-cell open boundaries with do_reduced Y")
+
+        # A kagome monolayer has only in-plane couplings, so BC P P 0 retains
+        # the complete type-shared stencil. Compare the reduced and explicit
+        # per-site forms bit for bit within each backend.
+        mono_base = {
+            "name": "kagome_reduced_stencil",
+            "fixture": "tests/kagome",
+            "steps": 1,
+            "restart_moments": [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+            "restart_repeat": 16,
+            "overrides": {
+                "ncell": "4 4 1", "BC": "P P 0", "do_reduced": "N",
+                "do_gpu_convolution": "N", "do_sc": "N", "skyno": "N",
+                "do_meminfo": "0", "plotenergy": "0", "do_prn_beff": "Y",
+                "beff_step": "1", "beff_buff": "1", "damping": "0.0",
+                "temp": "0.0", "do_avrg": "N",
+            },
+        }
+        mono_fields: dict[str, list[float]] = {}
+        for backend, gpu in (("cpu", False), ("gpu", True)):
+            for reduced in ("N", "Y"):
+                name = f"kagome_monolayer_{backend}_reduced_{reduced}"
+                mono_case = dict(mono_base)
+                mono_case["name"] = name
+                mono_case["overrides"] = {**mono_base["overrides"], "do_reduced": reduced}
+                if gpu:
+                    mono_case["gpu_overrides"] = {"do_gpu_measurements": "Y", "do_avrg": "N"}
+                directory = root / name
+                regression.prepare_run(mono_case, defaults, gpu=gpu, destination=directory)
+                regression.run(binary, directory)
+                if "Simulation finished" not in (directory / "run.log").read_text():
+                    raise AssertionError(f"{name}: simulation did not finish")
+                mono_fields[name] = fields(directory, expected_atoms=48)
+            explicit = mono_fields[f"kagome_monolayer_{backend}_reduced_N"]
+            reduced_values = mono_fields[f"kagome_monolayer_{backend}_reduced_Y"]
+            if explicit != reduced_values:
+                first = next(i for i, (left, right) in enumerate(zip(explicit, reduced_values)) if left != right)
+                raise AssertionError(
+                    f"kagome monolayer {backend} reduced Y differs from N bitwise at field value {first}: "
+                    f"{reduced_values[first]!r} != {explicit[first]!r}")
+            print(f"PASS kagome monolayer {backend}: do_reduced Y matches N bit for bit")
 
         for name, gpu, convolution, boundary, reduced, gpu_measurements in configurations:
             case = dict(base)

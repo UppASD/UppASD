@@ -195,15 +195,6 @@ contains
          nHam=Natom
       end if
 
-      ! A reduced type Hamiltonian shares each type's coupling list across
-      ! translated cells. Open boundaries make the missing-neighbour slots
-      ! site-dependent, so this representation is not valid at a surface.
-      if (do_reduced=='Y' .and. nHam<Natom .and. &
-            (BC1/='P' .or. BC2/='P' .or. BC3/='P')) then
-         write(*,'(a,i0,a,i0)') 'Reduced non-periodic Hamiltonian rejected: N=',Natom,' NH=',nHam
-         error stop 'do_reduced Y requires periodic boundaries'
-      end if
-
       if (ham_inp%do_jtensor/=1) then
 
          ! Setup or import map
@@ -876,22 +867,43 @@ contains
       ! sentinels on every interaction.
       subroutine validate_pair_index_lists()
          implicit none
-         integer :: atom, slot, neighbour
+         integer :: atom, slot, neighbour, ih, site_count
 
+         if (allocated(ham%nlistsize) .neqv. allocated(ham%nlist)) then
+            write(*,'(a)') 'Exchange neighbour-list storage is only partially allocated'
+            error stop 'invalid exchange neighbour-list storage'
+         endif
          if (allocated(ham%nlistsize) .and. allocated(ham%nlist)) then
-            if (size(ham%nlistsize)<nHam .or. size(ham%nlist,2)<nHam) then
+            if (size(ham%nlistsize)<nHam .or. size(ham%nlist,2)<Natom) then
                write(*,'(a)') 'Invalid exchange neighbour-list dimensions'
                error stop 'invalid exchange neighbour-list dimensions'
             endif
-            do atom=1,nHam
-               if (ham%nlistsize(atom)<0 .or. ham%nlistsize(atom)>size(ham%nlist,1)) then
-                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange list size: atom=',atom, &
-                     ' size=',ham%nlistsize(atom),' capacity=',size(ham%nlist,1)
+            do atom=1,Natom
+               ih=ham%aHam(atom)
+               if (ih<1 .or. ih>nHam) then
+                  write(*,'(a,i0,a,i0)') 'Invalid exchange Hamiltonian index: atom=',atom,' ih=',ih
+                  error stop 'exchange aHam index outside 1:nHam'
+               endif
+               if (ham%nlistsize(ih)<0 .or. ham%nlistsize(ih)>size(ham%nlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange list size: type=',ih, &
+                     ' size=',ham%nlistsize(ih),' capacity=',size(ham%nlist,1)
                   error stop 'invalid exchange neighbour-list size'
                endif
-               do slot=1,ham%nlistsize(atom)
+               if (do_reduced=='Y') then
+                  site_count=count(ham%nlist(:,atom)/=0)
+                  if (site_count/=ham%nlistsize(ih)) then
+                     write(*,'(a,i0,a,i0,a,i0,a,i0)') 'Reduced exchange stencil mismatch: atom=',atom, &
+                        ' type=',ih,' shared count=',ham%nlistsize(ih),' site count=',site_count
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing or extra neighbour'
+                  endif
+               endif
+               do slot=1,ham%nlistsize(ih)
                   neighbour=ham%nlist(slot,atom)
-                  if (neighbour<1 .or. neighbour>Natom) then
+                  if (neighbour==0 .and. do_reduced=='Y') then
+                     write(*,'(a,i0,a,i0)') 'Reduced exchange stencil is incomplete: atom=',atom, &
+                        ' stencil type=',ih
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing neighbour'
+                  else if (neighbour<1 .or. neighbour>Natom) then
                      write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange neighbour: atom=',atom, &
                         ' slot=',slot,' index=',neighbour
                      error stop 'exchange neighbour index outside 1:Natom'
@@ -900,20 +912,41 @@ contains
             enddo
          endif
 
+         if (allocated(ham%dmlistsize) .neqv. allocated(ham%dmlist)) then
+            write(*,'(a)') 'DMI neighbour-list storage is only partially allocated'
+            error stop 'invalid DMI neighbour-list storage'
+         endif
          if (allocated(ham%dmlistsize) .and. allocated(ham%dmlist)) then
-            if (size(ham%dmlistsize)<nHam .or. size(ham%dmlist,2)<nHam) then
+            if (size(ham%dmlistsize)<nHam .or. size(ham%dmlist,2)<Natom) then
                write(*,'(a)') 'Invalid DMI neighbour-list dimensions'
                error stop 'invalid DMI neighbour-list dimensions'
             endif
-            do atom=1,nHam
-               if (ham%dmlistsize(atom)<0 .or. ham%dmlistsize(atom)>size(ham%dmlist,1)) then
-                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI list size: atom=',atom, &
-                     ' size=',ham%dmlistsize(atom),' capacity=',size(ham%dmlist,1)
+            do atom=1,Natom
+               ih=ham%aHam(atom)
+               if (ih<1 .or. ih>nHam) then
+                  write(*,'(a,i0,a,i0)') 'Invalid DMI Hamiltonian index: atom=',atom,' ih=',ih
+                  error stop 'DMI aHam index outside 1:nHam'
+               endif
+               if (ham%dmlistsize(ih)<0 .or. ham%dmlistsize(ih)>size(ham%dmlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI list size: type=',ih, &
+                     ' size=',ham%dmlistsize(ih),' capacity=',size(ham%dmlist,1)
                   error stop 'invalid DMI neighbour-list size'
                endif
-               do slot=1,ham%dmlistsize(atom)
+               if (do_reduced=='Y') then
+                  site_count=count(ham%dmlist(:,atom)/=0)
+                  if (site_count/=ham%dmlistsize(ih)) then
+                     write(*,'(a,i0,a,i0,a,i0,a,i0)') 'Reduced DMI stencil mismatch: atom=',atom, &
+                        ' type=',ih,' shared count=',ham%dmlistsize(ih),' site count=',site_count
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing or extra neighbour'
+                  endif
+               endif
+               do slot=1,ham%dmlistsize(ih)
                   neighbour=ham%dmlist(slot,atom)
-                  if (neighbour<1 .or. neighbour>Natom) then
+                  if (neighbour==0 .and. do_reduced=='Y') then
+                     write(*,'(a,i0,a,i0)') 'Reduced DMI stencil is incomplete: atom=',atom, &
+                        ' stencil type=',ih
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing neighbour'
+                  else if (neighbour<1 .or. neighbour>Natom) then
                      write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI neighbour: atom=',atom, &
                         ' slot=',slot,' index=',neighbour
                      error stop 'DMI neighbour index outside 1:Natom'
