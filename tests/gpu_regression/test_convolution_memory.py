@@ -3,6 +3,7 @@
 
 Usage: test_convolution_memory.py --before-bin PATH --after-bin PATH --precision DOUBLE|SINGLE
 The two executables must differ only by the memory-lifetime change under test.
+Run with no competing GPU workloads: cudaMemGetInfo reports device-wide usage.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -17,12 +19,16 @@ import run as regression
 
 
 SNAPSHOT = re.compile(r"GPU_MEM_SNAPSHOT (after_setup|after_first_step) free=(\d+) total=(\d+) used=(\d+)")
+RELEASE_ESTIMATE = re.compile(r"Gpu:\s+releasable convolution staging\s+(\d+) B")
+SPARSE_ESTIMATE = re.compile(r"Gpu:\s+releasable SD sparse pair inputs\s+(\d+) B")
 OUTPUTS = ("befftot.*.out", "totenergy.*.out", "restart.*.out")
 MOMENTS = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]]
+FFT_WORKAREA_MARGIN_BYTES = 16 * 1024 * 1024
 
 
 def run_one(binary: Path, destination: Path, precision: str, fixture: str,
-            ncell: str, compare_outputs: bool) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes]]:
+            ncell: str, compare_outputs: bool,
+            convolution: str) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes], int | None]:
     defaults, _ = regression.load_cases(regression.DEFAULT_CASES)
     case = {
         "name": "convolution_memory_sd",
@@ -31,7 +37,7 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
         "gpu_overrides": {"do_gpu_measurements": "Y", "do_avrg": "N"},
         "overrides": {
             "ncell": ncell, "BC": "P P P", "do_reduced": "Y",
-            "do_gpu_convolution": "Y", "do_sc": "N", "skyno": "N",
+            "do_gpu_convolution": convolution, "do_sc": "N", "skyno": "N",
             "do_meminfo": "0", "temp": "0.0", "damping": "0.0",
             "do_prn_beff": "Y" if compare_outputs else "N", "beff_step": "1", "beff_buff": "1",
             "do_tottraj": "Y" if compare_outputs else "N", "tottraj_step": "1", "tottraj_buff": "1",
@@ -63,7 +69,24 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
         raise AssertionError("energy output missing")
     if compare_outputs and not any(name.startswith("restart.") for name in files):
         raise AssertionError("trajectory/restart output missing")
-    return snapshots, files
+    estimates = RELEASE_ESTIMATE.findall(completed.stdout)
+    sparse = SPARSE_ESTIMATE.findall(completed.stdout)
+    expected_saving = int(estimates[0]) + int(sparse[0]) if estimates and sparse else None
+    return snapshots, files, expected_saving
+
+
+def require_idle_gpu() -> None:
+    nvidia_smi = shutil.which("nvidia-smi")
+    if not nvidia_smi:
+        return
+    query = subprocess.run([nvidia_smi, "--query-compute-apps=pid", "--format=csv,noheader"],
+                          capture_output=True, text=True, timeout=10)
+    if query.returncode != 0:
+        raise RuntimeError("could not verify GPU idleness before device-wide memory measurement: " +
+                           query.stderr.strip())
+    if query.stdout.strip():
+        raise RuntimeError("memory snapshots require an idle GPU; active compute PIDs: " +
+                           ", ".join(line.strip() for line in query.stdout.splitlines() if line.strip()))
 
 
 def main() -> int:
@@ -73,8 +96,11 @@ def main() -> int:
     parser.add_argument("--precision", choices=("DOUBLE", "SINGLE"), required=True)
     parser.add_argument("--fixture", default="tests/SCsurf")
     parser.add_argument("--ncell", default="4 4 2")
+    parser.add_argument("--convolution", choices=("Y", "N"), default="Y")
     parser.add_argument("--snapshot-only", action="store_true",
                         help="measure memory on a larger fixture without writing parity outputs")
+    parser.add_argument("--assert-saving", action="store_true",
+                        help="assert measured setup/first-step saving against staging + sparse-byte estimates")
     args = parser.parse_args()
     before_bin, after_bin = args.before_bin.resolve(), args.after_bin.resolve()
     if not before_bin.is_file() or not after_bin.is_file():
@@ -82,11 +108,17 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="uppasd-convolution-memory-") as temp:
         root = Path(temp)
+        require_idle_gpu()
         compare_outputs = not args.snapshot_only
-        before, before_files = run_one(before_bin, root / "before", args.precision,
-                                       args.fixture, args.ncell, compare_outputs)
-        after, after_files = run_one(after_bin, root / "after", args.precision,
-                                     args.fixture, args.ncell, compare_outputs)
+        before, before_files, expected_saving = run_one(
+            before_bin, root / "before", args.precision, args.fixture, args.ncell,
+            compare_outputs, args.convolution)
+        require_idle_gpu()
+        after, after_files, after_expected_saving = run_one(
+            after_bin, root / "after", args.precision, args.fixture, args.ncell,
+            compare_outputs, args.convolution)
+        if expected_saving is None:
+            expected_saving = after_expected_saving
         if compare_outputs and before_files.keys() != after_files.keys():
             raise AssertionError(f"output sets differ: before={sorted(before_files)}, after={sorted(after_files)}")
         if compare_outputs:
@@ -100,6 +132,16 @@ def main() -> int:
             if btotal != atotal:
                 raise AssertionError(f"device total memory differs: before={btotal}, after={atotal}")
             print(f"{stage}: before used={bused} B free={bfree} B; after used={aused} B free={afree} B; saving={bused-aused} B")
+            if args.assert_saving:
+                if expected_saving is None:
+                    raise AssertionError("build output lacks staging/sparse release estimates")
+                measured_saving = bused - aused
+                if abs(measured_saving - expected_saving) > FFT_WORKAREA_MARGIN_BYTES:
+                    raise AssertionError(
+                        f"{stage}: measured saving={measured_saving} B, expected kernel_real staging + "
+                        f"freed sparse arrays={expected_saving} B, margin={FFT_WORKAREA_MARGIN_BYTES} B")
+                print(f"  saving check: measured={measured_saving} B expected={expected_saving} B "
+                      f"(FFT work-area margin={FFT_WORKAREA_MARGIN_BYTES} B)")
         return 0
 
 
