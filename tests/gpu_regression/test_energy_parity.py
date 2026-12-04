@@ -37,6 +37,7 @@ def main() -> int:
                              "--case", "sc_dm_uniaxial",
                              "--case", "sc_dm_uniaxial_damping1",
                              "--case", "sc_dm_uniaxial_convolution",
+                             "--case", "sc_cubic_k2_multiaxis_convolution",
                              "--case", "scalar_ip_schedule"], check=False)
     return result.returncode
 
