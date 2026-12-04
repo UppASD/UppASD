@@ -211,9 +211,10 @@ public:
    __device__ void each(unsigned int site) {
       // Phil's
       unsigned int rsite = aham[site] - 1;
+      const unsigned int mySize = size[rsite];
       if(site < NH) {
          for(unsigned int i = 0; i < mnn; i++) {
-            if(pos[site * mnn + i] != 0) {
+            if(i < mySize && pos[site * mnn + i] != 0) {
                pos[site * mnn + i]--;
             } else {
                pos[site * mnn + i] = 0;
@@ -226,7 +227,7 @@ public:
          }
       } else {
          for(unsigned int i = 0; i < mnn; i++) {
-            if(pos[site * mnn + i] != 0) {
+            if(i < mySize && pos[site * mnn + i] != 0) {
                pos[site * mnn + i]--;
             } else {
                pos[site * mnn + i] = 0;
