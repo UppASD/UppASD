@@ -1023,6 +1023,9 @@ if(BUILD_TESTING)
    add_test(NAME dipole-open-fft-oracle
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_open_fft_oracle.py -v)
 
+   add_test(NAME gpu-hamiltonian-refusal-audit
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_refusal_audit.py)
+
    add_test(NAME dipole-periodic-cpu-warning
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_periodic_cpu_warning.py
          --binary ${TestBinary})

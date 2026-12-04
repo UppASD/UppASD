@@ -218,11 +218,31 @@ contains
    ! kernels. Called by the common GPU initializer for both SD and MC paths.
    subroutine fortran_validate_gpu_hamiltonian() bind(C, name="fortran_validate_gpu_hamiltonian")
       implicit none
+      character(len=24), dimension(11) :: term_name
+      logical, dimension(11) :: term_enabled
+      character(len=256) :: refusal_list
+      integer :: i
 
-      if (ham_inp%do_pd==1 .or. ham_inp%do_bq==1 .or. ham_inp%do_biqdm==1 .or. &
-          ham_inp%do_sa==1 .or. ham_inp%do_chir==1 .or. ham_inp%do_ring==1 .or. &
-          do_lsf=='Y' .or. ind_mom_flag=='Y') then
-         write(*,'(1x,a)') 'ERROR: GPU runs do not support PD, BQ, BIQDM, SA, chirality, ring exchange, LSF, or induced moments.'
+      ! Keep these entries aligned with the do_* fields audited in
+      ! tests/gpu_regression/test_gpu_refusal_audit.py. GPU-supported flags are
+      ! explicitly allowlisted there; all remaining CPU Hamiltonian terms are
+      ! refused here before GPU setup.
+      term_name = [character(len=24) :: 'PD', 'BQ', 'BIQDM', 'SA', 'CHIRALITY', &
+         'RING', 'FOURX', 'LEGACY_DIP', 'CPU_EWALD', 'LSF', 'INDUCED_MOMENTS']
+      term_enabled = [ham_inp%do_pd==1, ham_inp%do_bq==1, ham_inp%do_biqdm==1, &
+         ham_inp%do_sa==1, ham_inp%do_chir==1, ham_inp%do_ring==1, &
+         ham_inp%do_fourx==1, ham_inp%do_dip>0, ham_inp%do_ewald=='Y', &
+         do_lsf=='Y', ind_mom_flag=='Y']
+      refusal_list=''
+      do i=1,size(term_name)
+         if (term_enabled(i)) then
+            if (len_trim(refusal_list)>0) refusal_list=trim(refusal_list)//', '
+            refusal_list=trim(refusal_list)//trim(term_name(i))
+         endif
+      enddo
+      if (len_trim(refusal_list)>0) then
+         write(*,'(1x,3a)') 'ERROR: GPU runs do not support active Hamiltonian terms: ', &
+            trim(refusal_list), '.'
          error stop 'Unsupported Hamiltonian term requested on GPU'
       endif
    end subroutine fortran_validate_gpu_hamiltonian
