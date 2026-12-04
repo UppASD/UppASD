@@ -94,7 +94,8 @@ def main() -> int:
     if abs(cpu[min(cpu)][0]) < 0.5:
         raise AssertionError(f"CPU fixture did not produce one skyrmion (Q={cpu[min(cpu)][0]:.6g})")
     error = max(abs(a-b) for step, left in cpu.items() for a, b in zip(left, gpu[step]))
-    if error > 5.0e-8:
+    tolerance = 2.0e-6 if os.environ.get("UPPASD_PRECISION", "DOUBLE").upper() == "SINGLE" else 5.0e-8
+    if error > tolerance:
         raise AssertionError(f"CPU/GPU Q, running mean, or variance mismatch: {error:.3e}")
     print(f"PASS CPU/GPU skyrmion Q/mean/variance: {len(cpu)} matched samples, max abs error={error:.2e}")
     return 0

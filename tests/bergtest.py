@@ -84,6 +84,20 @@ def only_abs(outfilevalue, expectedvalue, relativeprecision=1E-3,
     return abs(ov - ev) <= abs(absprec)
 
 
+def precision_aware(outfilevalue, expectedvalue, single_precision_abs=1e-6,
+                    double_precision_abs=1e-8):
+    """Use a build-precision-specific absolute tolerance for GPU goldens."""
+    def levalfilter(value):
+        return value if isinstance(value, (int, float)) else literal_eval(value)
+
+    ov, ev = map(levalfilter, (outfilevalue, expectedvalue))
+    if os.environ.get('UPPASD_PRECISION', 'DOUBLE').upper() == 'SINGLE':
+        tolerance = levalfilter(single_precision_abs)
+    else:
+        tolerance = levalfilter(double_precision_abs)
+    return abs(ov - ev) <= abs(tolerance)
+
+
 def compare(outfilevalue, expectedvalue, comparison_func=similar, **kwargs):
     """
     compare is essentially a wrapper for comparison_func to keep naming

@@ -9,6 +9,10 @@ caselist:
           - select:
               "#_Iter.": 1300
             extract: ["M_avg_x", "M_avg_y", "M_avg_z", "M_avg"]
+            comparison_func: precision_aware
+            comparison_crit:
+              single_precision_abs: 2e-6
+              double_precision_abs: 1e-8
             expected:  [0.000376432611, 0.00431880575, -0.00287422668, 0.00520143861]
               #expected:  [-3.57739023E-02,  7.00515945E-02,  4.98643602E-03,  7.88153698E-02 ]
             type: "Magnetization"
@@ -19,6 +23,10 @@ caselist:
           - select:
               "#_Iter.": 171
             extract: ["M_avg", "M_avg^2", "M_avg^4", "U_binder"]
+            comparison_func: precision_aware
+            comparison_crit:
+              single_precision_abs: 3e-5
+              double_precision_abs: 1e-8
             expected:   [0.00645474392, 4.39332491e-05, 2.39469977e-09, 0.586435576]
             type: "Cumulant"
 

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run as runner
@@ -78,7 +79,10 @@ def main() -> int:
                 error = abs(a - b)
                 max_abs = max(max_abs, error)
                 max_rel = max(max_rel, error / max(abs(a), abs(b), 1.0e-14))
-                if error > 1.0e-10 + 1.0e-8 * max(abs(a), abs(b)):
+                abs_tolerance, rel_tolerance = ((1.0e-8, 1.0e-5)
+                                                if os.environ.get("UPPASD_PRECISION", "DOUBLE").upper() == "SINGLE"
+                                                else (1.0e-10, 1.0e-8))
+                if error > abs_tolerance + rel_tolerance * max(abs(a), abs(b)):
                     raise AssertionError(
                         f"row {row_index}, column {column}: CPU {a:.16g}, GPU {b:.16g}, error {error:.3g}"
                     )

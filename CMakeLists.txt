@@ -878,6 +878,7 @@ endif (RUN_GNEB_TESTS)
 #######hip here????
 if (RUN_CUDA_TESTS)
 add_test(NAME cuda-tests  COMMAND python3 -u bergtest.py --file cudatests.yaml --binary ${TestBinary}  WORKING_DIRECTORY ${TestDIR})
+   set_tests_properties(cuda-tests PROPERTIES ENVIRONMENT "UPPASD_PRECISION=${UPPASD_PRECISION}")
 endif (RUN_CUDA_TESTS)
 if(BUILD_TESTING)
    # BlockTopology is shared by surviving macrocell/coarse-block and dipole
@@ -1154,9 +1155,13 @@ if(BUILD_TESTING)
       set_tests_properties(dipole-open-fft-layout
          PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole" SKIP_RETURN_CODE 77)
 
+      set(OPEN_FFT_PARITY_PRECISION_ARGUMENT)
+      if(UPPASD_PRECISION STREQUAL "SINGLE")
+         set(OPEN_FFT_PARITY_PRECISION_ARGUMENT --fp32)
+      endif()
       add_test(NAME dipole-cpu-gpu-open-fft-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_gpu_open_fft_parity.py
-                 --binary ${TestBinary})
+                 --binary ${TestBinary} ${OPEN_FFT_PARITY_PRECISION_ARGUMENT})
       set_tests_properties(dipole-cpu-gpu-open-fft-parity PROPERTIES
          LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
          SKIP_RETURN_CODE 77
@@ -1170,7 +1175,7 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
          SKIP_RETURN_CODE 77
          TIMEOUT 180
-         ENVIRONMENT "OMP_NUM_THREADS=1")
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       add_test(NAME dipole-p0-t4-time-order
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_p0_t4_dynamics.py
@@ -1179,7 +1184,7 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
          SKIP_RETURN_CODE 77
          TIMEOUT 180
-         ENVIRONMENT "OMP_NUM_THREADS=1")
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       add_test(NAME gpu-skyrmion-q-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_skyrmion_parity.py
@@ -1188,7 +1193,7 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
          SKIP_RETURN_CODE 77
          TIMEOUT 180
-         ENVIRONMENT "OMP_NUM_THREADS=1")
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       add_test(NAME gpu-autocorrelation-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_autocorrelation_parity.py
@@ -1197,7 +1202,7 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};correlation"
          SKIP_RETURN_CODE 77
          TIMEOUT 180
-         ENVIRONMENT "OMP_NUM_THREADS=1")
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       add_test(NAME gpu-energy-column-parity
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py

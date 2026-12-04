@@ -158,7 +158,8 @@ def compare(name: str, expected_fields, expected_energy, actual_fields, actual_e
     energy_error = abs(expected_energy - actual_energy) / max(abs(expected_energy), 1.0e-300)
     # befftot is printed with eight significant digits; this bound is just
     # above its worst-case relative quantization error.
-    tolerance = 5.0e-8
+    # fp32 GPU accumulation adds rounding beyond the befftot text precision.
+    tolerance = 2.0e-5 if os.environ.get("UPPASD_PRECISION", "DOUBLE").upper() == "SINGLE" else 5.0e-8
     if field_error > tolerance or energy_error > tolerance:
         raise AssertionError(f"{name}: field relative error={field_error:.3e}, energy relative error={energy_error:.3e}")
     print(f"PASS {name}: field {field_error:.2e}, energy {energy_error:.2e}")

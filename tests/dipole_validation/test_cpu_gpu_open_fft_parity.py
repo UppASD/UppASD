@@ -32,7 +32,14 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    binary = parser.parse_args().binary.resolve()
+    parser.add_argument("--fp32", action="store_true",
+                        help="use the tolerance for UPPASD_PRECISION=SINGLE")
+    args = parser.parse_args()
+    binary = args.binary.resolve()
+    # The field and energy files carry fewer digits than the internal fp64
+    # values. fp32 GPU accumulation adds a further, build-dependent rounding
+    # term, so use a separate threshold rather than treating it as fp64.
+    tolerance = 2.0e-6 if args.fp32 else 1.0e-7
     if not gpu_available():
         print("SKIP: no visible CUDA or HIP device")
         return 77
@@ -55,7 +62,7 @@ def main() -> int:
                               for a, b in zip(va, vb)) / max(field_scale, 1.0e-300)
             energy_error = abs(cpu_energy - gpu_energy) / max(abs(cpu_energy), 1.0e-300)
             print(f"{shape} NA={basis}: field rel={field_error:.3e}, energy rel={energy_error:.3e}")
-            if field_error >= 1.0e-7 or energy_error >= 1.0e-7:
+            if field_error >= tolerance or energy_error >= tolerance:
                 raise AssertionError("CPU do_dip=3 and GPU OPEN_FFT disagree")
     print("PASS CPU do_dip=3 vs GPU OPEN_FFT parity")
     return 0
