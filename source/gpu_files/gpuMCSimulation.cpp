@@ -125,7 +125,7 @@ void GpuSimulation::GpuMCSimulation::MCiphase(GpuSimulation& gpuSim) {
    // Initiate MC and Hamiltonian
    num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
    //printf("HERE - 1\n");
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -226,7 +226,7 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
    // Initiate MC and Hamiltonian
    num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
 
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -352,7 +352,7 @@ void GpuSimulation::GpuMCSimulation::MCiphase_bf(GpuSimulation& gpuSim) {
    // Initiate MC and Hamiltonian
    //num_subL = cudaMC_bf.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
 
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -448,7 +448,7 @@ void GpuSimulation::GpuMCSimulation::MCmphase_bf(GpuSimulation& gpuSim) {
 
 
    // Initiate MC and Hamiltonian
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }

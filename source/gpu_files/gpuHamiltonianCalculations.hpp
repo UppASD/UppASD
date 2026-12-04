@@ -111,7 +111,8 @@ public:
    ~GpuHamiltonianCalculations();
 
    // Initiate
-   bool initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian);
+   bool initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian,
+                 bool is_mc = false);
 
    // Initiated
    bool isInitiated() {

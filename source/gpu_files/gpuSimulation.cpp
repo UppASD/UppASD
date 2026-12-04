@@ -386,6 +386,19 @@ std::size_t hamiltonianBytes(const Flag& F, const SimulationParameters& P) {
    return b;
 }
 
+std::size_t convolutionSparseInputsBytes(const Flag& F, const SimulationParameters& P) {
+   const std::size_t N = P.N, NH = P.NH, mnn = P.mnn, mnndm = P.mnndm;
+   std::size_t b = F.do_jtensor ? NH * 3 * 3 * mnn * sizeof(real) : NH * mnn * sizeof(real);
+   b += N * mnn * sizeof(unsigned int); // nlist
+   b += NH * sizeof(unsigned int);      // nlistsize
+   if(!F.do_jtensor && F.do_dm) {
+      b += 3 * mnndm * NH * sizeof(real); // dmvect
+      b += mnndm * N * sizeof(unsigned int); // dmlist
+      b += NH * sizeof(unsigned int); // dmlistsize
+   }
+   return b;
+}
+
 std::size_t latticeBytes(const Flag& F, const SimulationParameters& P, bool is_mc) {
    const std::size_t nm3 = 3 * P.N * P.M, nm = P.N * P.M;
    std::size_t b = 5 * nm3 * sizeof(real);                   // beff,b2eff,emomM,emom,emom2
@@ -489,10 +502,23 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       }
       total += l.bytes;
    }
-   if(FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) {
+   if((FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) ||
+      willUseConvolution(P)) {
       std::printf("Gpu: planned device tensor inventory (full-run preflight scope):\n");
       for(const auto& line : lines)
          std::printf("Gpu:   %-40s %zu B\n", line.name, line.bytes);
+      if(willUseConvolution(P)) {
+         const std::size_t staging = GpuLatticeConvolutionHamiltonian::estimateBytes(P) -
+                                     GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P);
+         const std::size_t sparse = is_mc ? 0 : convolutionSparseInputsBytes(F, P);
+         std::printf("Gpu:   %-40s %zu B\n", "FFT convolution steady-state",
+                     GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P));
+         std::printf("Gpu:   %-40s %zu B\n", "releasable convolution staging", staging);
+         std::printf("Gpu:   %-40s %zu B\n", "releasable SD sparse pair inputs", sparse);
+         const std::size_t saved = staging + sparse;
+         std::printf("Gpu:   %-40s %zu B\n", "projected steady-state total",
+                     total >= saved ? total - saved : 0);
+      }
       std::printf("Gpu:   %-40s %zu B\n", "TOTAL", total);
    }
 
@@ -773,8 +799,8 @@ void GpuSimulation::release() {
     gpuHamiltonian.neighbourListsPrepared = false;
     gpuHamiltonian.aHam.Free();
          
-    gpuHamiltonian.nlist.Free();  
-    gpuHamiltonian.nlistsize.Free(); 
+    if(!gpuHamiltonian.nlist.empty()) gpuHamiltonian.nlist.Free();
+    if(!gpuHamiltonian.nlistsize.empty()) gpuHamiltonian.nlistsize.Free();
 
     gpuEnergies.energyM.Free();
     //gpuEnergies.totalM.Free();
@@ -785,15 +811,15 @@ void GpuSimulation::release() {
     //gpuEnergies.aniM.Free();
 
     if(Flags.do_jtensor != 0) {
-        gpuHamiltonian.j_tensor.Free();
+        if(!gpuHamiltonian.j_tensor.empty()) gpuHamiltonian.j_tensor.Free();
     }
     else {
-        gpuHamiltonian.ncoup.Free();
+        if(!gpuHamiltonian.ncoup.empty()) gpuHamiltonian.ncoup.Free();
 
         if(Flags.do_dm != 0) { 
-            gpuHamiltonian.dmvect.Free();  
-            gpuHamiltonian.dmlist.Free();     
-            gpuHamiltonian.dmlistsize.Free();
+            if(!gpuHamiltonian.dmvect.empty()) gpuHamiltonian.dmvect.Free();
+            if(!gpuHamiltonian.dmlist.empty()) gpuHamiltonian.dmlist.Free();
+            if(!gpuHamiltonian.dmlistsize.empty()) gpuHamiltonian.dmlistsize.Free();
 
         }
     }

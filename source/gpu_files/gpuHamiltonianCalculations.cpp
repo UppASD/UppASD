@@ -472,7 +472,7 @@ GpuHamiltonianCalculations::GpuHamiltonianCalculations() : parallel(Parallelizat
 
 GpuHamiltonianCalculations::~GpuHamiltonianCalculations() {
    convolution.release();
-   macroMoments.Free();
+   if(!macroMoments.empty()) macroMoments.Free();
 }
 
 bool GpuHamiltonianCalculations::canUseLatticeConvolution(const Flag Flags, const SimulationParameters SimParam,
@@ -520,7 +520,8 @@ bool GpuHamiltonianCalculations::canUseMultiscaleDipole(const Flag Flags, const 
    return false;
 }
 
-bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian) {
+bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationParameters SimParam,
+                                          deviceHamiltonian& gpuHamiltonian, bool is_mc) {
    N = SimParam.N;   // Number of atoms
    NH = SimParam.NH;    // Number of reduced atoms
    mnn = SimParam.mnn;
@@ -535,7 +536,7 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
    dipoleConvolution.release();
    dipoleStopwatch.reset();
    macroCellIndex = nullptr;
-   macroMoments.Free();
+   if(!macroMoments.empty()) macroMoments.Free();
    numMacro = 0;
    refreshMacroMoments = false;
    const bool gpuDipoleRequested = FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0;
@@ -804,6 +805,15 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
       }
       gpuHamiltonian.neighbourListsPrepared = true;
 
+      if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
+         (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution)) {
+         GPU_STREAM_SYNC(parallel.getWorkStream());
+         gpuHamiltonian.nlist.Free();
+         gpuHamiltonian.nlistsize.Free();
+         gpuHamiltonian.j_tensor.Free();
+         gpuHamiltonian.neighbourListsPrepared = false;
+      }
+
       // Flag
       initiated = true;
       return true;
@@ -884,6 +894,18 @@ else{
 
    gpuHamiltonian.neighbourListsPrepared = true;
 
+   if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
+      (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution)) {
+      GPU_STREAM_SYNC(parallel.getWorkStream());
+      gpuHamiltonian.nlist.Free();
+      gpuHamiltonian.nlistsize.Free();
+      gpuHamiltonian.ncoup.Free();
+      gpuHamiltonian.dmlist.Free();
+      gpuHamiltonian.dmlistsize.Free();
+      gpuHamiltonian.dmvect.Free();
+      gpuHamiltonian.neighbourListsPrepared = false;
+   }
+
    // Flag
    initiated = true;
    return true;
@@ -947,6 +969,17 @@ void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergie
       addPeriodicDipole();
       return;
    }
+
+   // The sparse fallback uses these buffers in device kernels.  Refuse an
+   // accidental launch after an SD convolution-only setup has released them.
+   if(do_j_tensor) {
+      if(tenEx.tensor.empty() || tenEx.neighbourCount.empty() || tenEx.neighbourPos.empty())
+         throw std::runtime_error("sparse tensor Hamiltonian launch requested without device neighbour data");
+   } else if(ex.coupling.empty() || ex.neighbourCount.empty() || ex.neighbourPos.empty()) {
+      throw std::runtime_error("sparse exchange Hamiltonian launch requested without device neighbour data");
+   }
+   if(do_dm && (dm.interaction.empty() || dm.neighbourCount.empty() || dm.neighbourPos.empty()))
+      throw std::runtime_error("sparse DMI launch requested without device neighbour data");
 
    if(measure){
       //gpuEnergies.totalM.zeros();

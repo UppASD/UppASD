@@ -417,6 +417,7 @@ __global__ void unpack_and_energy(const real* __restrict__ field_real,
 
 GpuLatticeConvolutionHamiltonian::GpuLatticeConvolutionHamiltonian()
    : initiated(false), allocated(false), geometry_allocated(false), rij_allocated(false),
+     kernel_real_allocated(false), kernel_plan_created(false), kernel_built(false),
      forward_plan{}, backward_plan{}, kernel_plan{} {
 }
 
@@ -455,6 +456,14 @@ std::size_t GpuLatticeConvolutionHamiltonian::estimateBytes(const SimulationPara
    return bytes;
 }
 
+std::size_t GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(const SimulationParameters& SimParam) {
+   const std::size_t setup = estimateBytes(SimParam);
+   const std::size_t cells = static_cast<std::size_t>(SimParam.N1) * SimParam.N2 * SimParam.N3;
+   const std::size_t batches = 9 * static_cast<std::size_t>(SimParam.NA) * SimParam.NA;
+   const std::size_t staging = cells * batches * sizeof(real);
+   return setup >= staging ? setup - staging : 0;
+}
+
 bool GpuLatticeConvolutionHamiltonian::initiate(const GpuLatticeConvolutionDescriptor& descriptor,
                                                 GPU_STREAM_T stream) {
    release();
@@ -473,6 +482,7 @@ bool GpuLatticeConvolutionHamiltonian::initiate(const GpuLatticeConvolutionDescr
    field_fft.Allocate(spectral_size, field_batches);
    kernel_fft.Allocate(spectral_size, kernel_batches);
    kernel_real.Allocate(grid_size, kernel_batches);
+   kernel_real_allocated = true;
    allocated = true;
    kernel_real.zeros();
 
@@ -508,6 +518,7 @@ bool GpuLatticeConvolutionHamiltonian::initiate(const GpuLatticeConvolutionDescr
    assertGpuFft(GPUFFT_PLAN_MANY(&kernel_plan, rank, n, inembed, istride, idist,
                                  onembed, ostride, odist, GPUFFT_R2C,
                                  static_cast<int>(kernel_batches)));
+   kernel_plan_created = true;
    assertGpuFft(GPUFFT_SET_STREAM(kernel_plan, stream));
 
    initiated = true;
@@ -518,18 +529,20 @@ void GpuLatticeConvolutionHamiltonian::release() {
    if(initiated) {
       GPUFFT_DESTROY(forward_plan);
       GPUFFT_DESTROY(backward_plan);
-      GPUFFT_DESTROY(kernel_plan);
+      if(kernel_plan_created) GPUFFT_DESTROY(kernel_plan);
       initiated = false;
       forward_plan = {};
       backward_plan = {};
       kernel_plan = {};
+      kernel_plan_created = false;
    }
    if(allocated) {
       field_real.Free();
       spin_fft.Free();
       field_fft.Free();
       kernel_fft.Free();
-      kernel_real.Free();
+      if(kernel_real_allocated) kernel_real.Free();
+      kernel_real_allocated = false;
       allocated = false;
    }
    if(geometry_allocated) {
@@ -541,6 +554,7 @@ void GpuLatticeConvolutionHamiltonian::release() {
       interaction_rij.Free();
       rij_allocated = false;
    }
+   kernel_built = false;
 }
 
 bool GpuLatticeConvolutionHamiltonian::isInitiated() const {
@@ -568,6 +582,10 @@ bool GpuLatticeConvolutionHamiltonian::buildIsotropicDmKernel(const GpuTensor<re
                                                               bool include_dm,
                                                               GPU_STREAM_T stream) {
    if(!initiated) return false;
+   if(kernel_built || !kernel_plan_created || !kernel_real_allocated) {
+      std::fprintf(stderr, "GpuLatticeConvolutionHamiltonian: kernel rebuild requested after setup staging was released; re-initiate before rebuilding.\n");
+      return false;
+   }
 
    kernel_real.zeros_async(stream);
    if(rij_allocated) {
@@ -610,6 +628,13 @@ bool GpuLatticeConvolutionHamiltonian::buildIsotropicDmKernel(const GpuTensor<re
    // Anisotropy is intentionally NOT folded into the spectral kernel; it is an
    // on-site, biquadratic term handled directly in the unpack/energy kernel.
    assertGpuFft(GPUFFT_EXEC_R2C(kernel_plan, kernel_real.data(), kernel_fft.data()));
+   if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS) return false;
+   GPUFFT_DESTROY(kernel_plan);
+   kernel_plan = {};
+   kernel_plan_created = false;
+   kernel_real.Free();
+   kernel_real_allocated = false;
+   kernel_built = true;
    return true;
 }
 
@@ -618,6 +643,10 @@ bool GpuLatticeConvolutionHamiltonian::buildTensorKernel(const GpuTensor<real, 4
                                                          unsigned int exchange_mnn,
                                                          GPU_STREAM_T stream) {
    if(!initiated || exchange_mnn == 0) return false;
+   if(kernel_built || !kernel_plan_created || !kernel_real_allocated) {
+      std::fprintf(stderr, "GpuLatticeConvolutionHamiltonian: kernel rebuild requested after setup staging was released; re-initiate before rebuilding.\n");
+      return false;
+   }
 
    kernel_real.zeros_async(stream);
    if(rij_allocated) {
@@ -649,6 +678,13 @@ bool GpuLatticeConvolutionHamiltonian::buildTensorKernel(const GpuTensor<real, 4
                                                     interaction_rij.data());
    // Anisotropy handled on-site in the unpack/energy kernel (see buildIsotropicDmKernel).
    assertGpuFft(GPUFFT_EXEC_R2C(kernel_plan, kernel_real.data(), kernel_fft.data()));
+   if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS) return false;
+   GPUFFT_DESTROY(kernel_plan);
+   kernel_plan = {};
+   kernel_plan_created = false;
+   kernel_real.Free();
+   kernel_real_allocated = false;
+   kernel_built = true;
    return true;
 }
 
