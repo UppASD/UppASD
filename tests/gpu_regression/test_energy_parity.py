@@ -41,6 +41,7 @@ def main() -> int:
                              "--case", "sc_exchange_only_convolution",
                              "--case", "sc_dm_only_convolution",
                              "--case", "bcc_mc_convolution",
+                             "--case", "bcc_aniso_convolution_gpu_measurements",
                              "--case", "scalar_ip_schedule"], check=False)
     return result.returncode
 

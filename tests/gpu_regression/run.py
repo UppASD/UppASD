@@ -259,7 +259,8 @@ def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) ->
                for value in compared_row(row)]
         gpu = [value for iteration in iterations for row in gpu_rows[iteration]
                for value in compared_row(row)]
-        energy_rtol = float(case.get("energy_rtol", 2e-7 if single_precision else 1e-8))
+        energy_rtol = float(case.get("energy_rtol_single", 2e-7) if single_precision
+                            else case.get("energy_rtol", 1e-8))
         per_column: dict[int, float] = {}
         for index, (expected, actual) in enumerate(zip(cpu, gpu)):
             column = index % len(compared_labels)
