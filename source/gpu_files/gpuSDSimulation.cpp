@@ -258,6 +258,12 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
       return;
    }
 
+   // Exercise the post-release sparse-launch guard from the GPU regression.
+   // This is intentionally opt-in and runs before the normal SD loop.
+   if(std::getenv("UPPASD_GPU_TEST_FORCE_SPARSE_FALLBACK")) {
+      hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, false, true, true);
+   }
+
    // TEMPORARY PRINTING
    std::printf("\n");
    // std::printf("________DEBUG System Information:___________ \n");

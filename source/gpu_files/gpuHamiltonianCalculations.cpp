@@ -811,6 +811,9 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
          gpuHamiltonian.nlist.Free();
          gpuHamiltonian.nlistsize.Free();
          gpuHamiltonian.j_tensor.Free();
+         ex = Exchange{};
+         dm = DMinteraction{};
+         tenEx = TensorialExchange{};
          gpuHamiltonian.neighbourListsPrepared = false;
       }
 
@@ -903,6 +906,9 @@ else{
       gpuHamiltonian.dmlist.Free();
       gpuHamiltonian.dmlistsize.Free();
       gpuHamiltonian.dmvect.Free();
+      ex = Exchange{};
+      dm = DMinteraction{};
+      tenEx = TensorialExchange{};
       gpuHamiltonian.neighbourListsPrepared = false;
    }
 
@@ -913,7 +919,7 @@ else{
 }
 
 void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergies& gpuEnergies,
-                                        bool measure, bool includeAnisotropy) {
+                                        bool measure, bool includeAnisotropy, bool forceSparse) {
    // CV6.1: keep macro blocks coherent with the current device moments.  This
    // runs before any future macro-grid dipole field evaluation and is harmless
    // while the FFT backend remains disabled.
@@ -948,7 +954,7 @@ void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergie
    // separated (col 0 carries the combined bilinear energy, col 2 stays 0); the
    // total (col 5) is still correct. Run such systems as do_jtensor=1 for a
    // matching per-column split.
-   if(backend.convolution_ready && backend.convolution_kernel_ready) {
+   if(backend.convolution_ready && backend.convolution_kernel_ready && !forceSparse) {
       GpuLatticeConvolutionAnisotropy anis{};
       if(do_aniso != 0) {
          anis.kaniso = aniso.kaniso.data();

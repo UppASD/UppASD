@@ -120,5 +120,5 @@ public:
    }
    // Calculate "heisge"
    void heisge(deviceLattice& gpuLattice, deviceEnergies& gpuEnergies, bool measure,
-               bool includeAnisotropy = true);
+               bool includeAnisotropy = true, bool forceSparse = false);
 };
