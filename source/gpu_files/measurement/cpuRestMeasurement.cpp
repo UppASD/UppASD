@@ -198,7 +198,7 @@ void CpuRestMeasurement::measure(std::size_t mstep) {
    }
 }
 
-void CpuRestMeasurement::flushMeasurements(std::size_t mstep) {
+void CpuRestMeasurement::flushMeasurements(std::size_t mstep, MeasurementQueue* queueToFinish) {
    // Timing
    stopwatch.skip();
 
@@ -207,6 +207,11 @@ void CpuRestMeasurement::flushMeasurements(std::size_t mstep) {
    // before the pending measurements are flushed.
    GPU_STREAM_SYNC(parallel.getWorkStream());
    GPU_STREAM_SYNC(parallel.getCopyStream());
+
+   // A GPU measurement flush may itself enqueue one final host-side sample.
+   // Drain callbacks and the consumer queue after the stream sync, before the
+   // Fortran flush touches the same measurement state.
+   if(queueToFinish) queueToFinish->finish();
 
    // Flush internal queue
    //measurementQueue.finish();

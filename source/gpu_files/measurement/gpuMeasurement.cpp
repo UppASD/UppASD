@@ -652,8 +652,6 @@ void GpuMeasurement::measure(std::size_t mstep)
 
 void GpuMeasurement::flushMeasurements(std::size_t mstep)
 {
-    cpuMeas.measure(mstep);  
-
     --mstep; // this is because the simulation loop begins at 1 because of Fortran indexing
 
     if (do_avrg || do_cumu)
@@ -706,7 +704,7 @@ void GpuMeasurement::flushMeasurements(std::size_t mstep)
             saveToFile(MeasurementType::Autocorrelation);
     }
 
-    cpuMeas.flushMeasurements(mstep + 1); 
+    cpuMeas.flushMeasurements(mstep + 1, &mqueue);
 
 }
 

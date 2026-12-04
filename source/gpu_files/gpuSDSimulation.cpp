@@ -331,7 +331,10 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
 
-   mqueue.finish();
+   // The Fortran-backed measurement object has no GPU flush callback that
+   // closes the queue, so drain it before its Fortran flush. GpuMeasurement
+   // closes the queue after its own final partial sample has been enqueued.
+   if(!gpuSim.Flags.do_gpu_measurements) mqueue.finish();
 
    // Print remaining measurements
    measurement->flushMeasurements(rstep + nstep + 1);  // TODO

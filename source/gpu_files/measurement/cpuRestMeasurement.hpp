@@ -93,5 +93,5 @@ public:
 
    // Access methods
    void measure(std::size_t mstep);
-   void flushMeasurements(std::size_t mstep);
+   void flushMeasurements(std::size_t mstep, MeasurementQueue* queueToFinish = nullptr);
 };
