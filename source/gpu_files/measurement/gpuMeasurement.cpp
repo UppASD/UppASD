@@ -650,7 +650,7 @@ void GpuMeasurement::measure(std::size_t mstep)
 }
 
 
-void GpuMeasurement::flushMeasurements(std::size_t mstep)
+void GpuMeasurement::finalize(std::size_t mstep)
 {
     --mstep; // this is because the simulation loop begins at 1 because of Fortran indexing
 

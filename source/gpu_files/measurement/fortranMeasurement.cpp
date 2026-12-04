@@ -186,7 +186,7 @@ void FortranMeasurement::measure(std::size_t mstep) {
 void FortranMeasurement::updateAC(std::size_t mstep) {
 }
 
-void FortranMeasurement::flushMeasurements(std::size_t mstep) {
+void FortranMeasurement::finalize(std::size_t mstep) {
    // Timing
    stopwatch.skip();
 
@@ -196,8 +196,7 @@ void FortranMeasurement::flushMeasurements(std::size_t mstep) {
    GPU_STREAM_SYNC(parallel.getWorkStream());
    GPU_STREAM_SYNC(parallel.getCopyStream());
 
-   // Flush internal queue
-   //measurementQueue.finish();
+   measurementQueue.finish();
 
    // Print remaining measurements
    call_fortran_flush_measurements(mstep);

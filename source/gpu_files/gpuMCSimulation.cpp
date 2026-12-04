@@ -308,12 +308,9 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
 
    stopwatch.add("measurement");
 
-   GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
-   GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
-   if(!gpuSim.Flags.do_gpu_measurements) mqueue.finish();
-
-   // Print remaining measurements
-   measurement->flushMeasurements(mcnstep + 1);  // TODO
+   // Finalization drains the copy/work streams, finishes queued Fortran
+   // callbacks, and flushes the selected measurement backend.
+   measurement->finalize(mcnstep + 1);
    correlation->flushCorrelations(gpuSim.cpuCorrelations, mcnstep + 1); 
 
    stopwatch.add("flush measurement");
@@ -535,12 +532,9 @@ const auto correlation = CorrelationFactory::create(gpuSim.gpuLattice, gpuSim.cp
 
    stopwatch.add("measurement");
 
-   GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
-   GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
-   if(!gpuSim.Flags.do_gpu_measurements) mqueue.finish();
-
-   // Print remaining measurements
-   measurement->flushMeasurements(mcnstep + 1);  // TODO
+   // Finalization drains the copy/work streams, finishes queued Fortran
+   // callbacks, and flushes the selected measurement backend.
+   measurement->finalize(mcnstep + 1);
    correlation->flushCorrelations(gpuSim.cpuCorrelations, mcnstep + 1); 
 
    stopwatch.add("flush measurement");

@@ -227,7 +227,7 @@ MeasurementQueue::~MeasurementQueue() {
    if(!finishMeasurements) {
       std::fprintf(stderr, "MeasurementQueue::finish() not called!\n");
    }
-   finishProcessThread();
+   finish();
 }
 
 // Test if empty
@@ -290,7 +290,13 @@ void MeasurementQueue::push(std::size_t mstep,
 // Finish
 void MeasurementQueue::finish() {
    if(finishMeasurements) {
-      std::fprintf(stderr, "MeasurementQueue::finish() called multiple times!\n");
+      return;
    }
-   finishProcessThread();
+   if(processThreadStarted) {
+      finishProcessThread();
+   } else {
+      // Mark an unused queue as finished too, so its destructor is clean and
+      // any accidental late push is still diagnosed.
+      finishMeasurements = true;
+   }
 }
