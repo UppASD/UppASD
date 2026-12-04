@@ -1211,7 +1211,7 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
          SKIP_RETURN_CODE 77
          TIMEOUT 180
-         ENVIRONMENT "OMP_NUM_THREADS=1")
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       # Explicit performance harness.  It is a build target rather than a
       # CTest because timings are hardware-dependent and are recorded by WP9

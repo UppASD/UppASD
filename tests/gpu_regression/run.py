@@ -204,6 +204,9 @@ def single_file(directory: Path, pattern: str, label: str) -> Path:
 def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) -> list[Difference]:
     rtol = float(case.get("rtol", defaults.get("rtol", 1e-10)))
     atol = float(case.get("atol", defaults.get("atol", 1e-12)))
+    single_precision = os.environ.get("UPPASD_PRECISION", "DOUBLE").upper() == "SINGLE"
+    if single_precision:
+        rtol = max(rtol, 2e-7)
     comparisons = case.get("compare", defaults.get("compare", ["restart", "energy"]))
     result: list[Difference] = []
     if "restart" in comparisons:
@@ -242,11 +245,40 @@ def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) ->
                     for index in range(len(row))
                     if index not in omitted_indices or index in grouped]
 
+        labels_by_index = {value: key for key, value in energy_labels.items()}
+        compared_labels = []
+        for index in range(len(cpu_rows[iterations[0]][0])):
+            if index in omitted_indices and not any(index == min(group) for group in grouped_indices):
+                continue
+            names = next(("+".join(labels_by_index for labels_by_index in group)
+                          for group in sum_groups
+                          if energy_labels[group[0]] == index), None)
+            compared_labels.append(names or labels_by_index.get(index, str(index)))
+
         cpu = [value for iteration in iterations for row in cpu_rows[iteration]
                for value in compared_row(row)]
         gpu = [value for iteration in iterations for row in gpu_rows[iteration]
                for value in compared_row(row)]
-        result.append(compare_values("energy", cpu, gpu, rtol, atol))
+        energy_rtol = float(case.get("energy_rtol", 2e-7 if single_precision else 1e-8))
+        per_column: dict[int, float] = {}
+        for index, (expected, actual) in enumerate(zip(cpu, gpu)):
+            column = index % len(compared_labels)
+            if expected == 0.0 and actual == 0.0:
+                relative = 0.0
+            elif expected == 0.0:
+                relative = float("inf")
+            else:
+                relative = abs(expected - actual) / abs(expected)
+            per_column[column] = max(per_column.get(column, 0.0), relative)
+            if relative > energy_rtol:
+                raise AssertionError(
+                    f"{case['name']}: energy column {compared_labels[column % len(compared_labels)]}: "
+                    f"CPU={expected:.17e}, GPU={actual:.17e}, rel={relative:.3e}, "
+                    f"tolerance={energy_rtol:.3e}")
+        print(f"{case['name']}: per-column energy max relative errors " + ", ".join(
+            f"{compared_labels[column % len(compared_labels)]}={error:.3e}"
+            for column, error in sorted(per_column.items())))
+        result.append(Difference("energy", 0.0, max(per_column.values(), default=0.0), len(cpu)))
     return result
 
 
