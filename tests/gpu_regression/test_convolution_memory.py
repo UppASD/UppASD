@@ -19,6 +19,7 @@ import run as regression
 
 
 SNAPSHOT = re.compile(r"GPU_MEM_SNAPSHOT (after_setup|after_first_step) free=(\d+) total=(\d+) used=(\d+)")
+TENSOR_INVENTORY = re.compile(r"GPU_TENSOR_INVENTORY (after_setup|after_first_step) count=(\d+) tracked_bytes=(\d+)")
 RELEASE_ESTIMATE = re.compile(r"Gpu:\s+releasable convolution staging\s+(\d+) B")
 SPARSE_ESTIMATE = re.compile(r"Gpu:\s+releasable SD sparse pair inputs\s+(\d+) B")
 KERNEL_REAL_ESTIMATE = re.compile(
@@ -26,12 +27,13 @@ KERNEL_REAL_ESTIMATE = re.compile(
 SPARSE_ALLOCATION_ESTIMATE = re.compile(r"Gpu:\s+sparse input\s+\S+\s+(\d+) B")
 OUTPUTS = ("befftot.*.out", "totenergy.*.out", "restart.*.out")
 MOMENTS = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]]
-FFT_WORKAREA_MARGIN_BYTES = 16 * 1024 * 1024
+FFT_WORKAREA_MARGIN_BYTES = 1 * 1024 * 1024
 
 
 def run_one(binary: Path, destination: Path, precision: str, fixture: str,
             ncell: str, compare_outputs: bool,
-            convolution: str) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes], int | None]:
+            convolution: str) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes], int | None,
+                                       dict[str, tuple[int, int]]]:
     defaults, _ = regression.load_cases(regression.DEFAULT_CASES)
     case = {
         "name": "convolution_memory_sd",
@@ -48,8 +50,14 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
         },
     }
     if fixture == "tests/SCsurf":
-        case["restart_moments"] = MOMENTS
-        case["restart_repeat"] = 8
+        if compare_outputs:
+            case["restart_moments"] = MOMENTS
+            case["restart_repeat"] = 8
+        else:
+            # Large memory snapshots cannot use the small checked-in restart
+            # configuration.  Let UppASD initialize moments for this
+            # measurement-only run instead.
+            case["overrides"]["Initmag"] = "1"
     regression.prepare_run(case, defaults, gpu=True, destination=destination)
     env = os.environ.copy()
     env.update({"OMP_NUM_THREADS": "1", "UPPASD_PRECISION": precision,
@@ -59,11 +67,16 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
     log_path = destination / "run.log"
     log_path.write_text(completed.stdout)
     if completed.returncode:
-        raise RuntimeError(f"{binary}: run failed ({completed.returncode}); see {log_path}")
+        raise RuntimeError(f"{binary}: run failed ({completed.returncode}); last output follows:\n"
+                           f"{completed.stdout[-8000:]}")
     snapshots = {stage: (int(free), int(total), int(used))
                  for stage, free, total, used in SNAPSHOT.findall(completed.stdout)}
     if set(snapshots) != {"after_setup", "after_first_step"}:
         raise AssertionError(f"{binary}: incomplete device-memory snapshots: {snapshots}")
+    inventories = {stage: (int(count), int(bytes_))
+                   for stage, count, bytes_ in TENSOR_INVENTORY.findall(completed.stdout)}
+    if set(inventories) != {"after_setup", "after_first_step"}:
+        raise AssertionError(f"{binary}: incomplete per-tensor inventories: {inventories}")
     files = {path.name: path.read_bytes()
              for pattern in OUTPUTS for path in destination.glob(pattern)}
     if compare_outputs and not any(name.startswith("befftot.") for name in files):
@@ -98,7 +111,7 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
                 "GPU_MEM_SNAPSHOT" in line or
                 line.startswith("GPU_TENSOR_INVENTORY ") or line.startswith("GPU_TENSOR ")):
             print(line)
-    return snapshots, files, expected_saving
+    return snapshots, files, expected_saving, inventories
 
 
 def require_idle_gpu() -> None:
@@ -136,15 +149,27 @@ def main() -> int:
         root = Path(temp)
         require_idle_gpu()
         compare_outputs = not args.snapshot_only
-        before, before_files, expected_saving = run_one(
+        before, before_files, expected_saving, before_inventory = run_one(
             before_bin, root / "before", args.precision, args.fixture, args.ncell,
             compare_outputs, args.convolution)
         require_idle_gpu()
-        after, after_files, after_expected_saving = run_one(
+        after, after_files, after_expected_saving, after_inventory = run_one(
             after_bin, root / "after", args.precision, args.fixture, args.ncell,
             compare_outputs, args.convolution)
         if expected_saving is None:
             expected_saving = after_expected_saving
+        if expected_saving is not None:
+            for stage in ("after_setup", "after_first_step"):
+                before_count, before_bytes = before_inventory[stage]
+                after_count, after_bytes = after_inventory[stage]
+                tracked_saving = before_bytes - after_bytes
+                print(f"{stage}: tracked tensors before={before_count}/{before_bytes} B; "
+                      f"after={after_count}/{after_bytes} B; saving={tracked_saving} B "
+                      f"(estimate={expected_saving} B)")
+                if tracked_saving != expected_saving:
+                    raise AssertionError(
+                        f"{stage}: per-tensor tracked saving={tracked_saving} B, "
+                        f"expected kernel_real + named sparse tensors={expected_saving} B")
         if compare_outputs and before_files.keys() != after_files.keys():
             raise AssertionError(f"output sets differ: before={sorted(before_files)}, after={sorted(after_files)}")
         if compare_outputs:
