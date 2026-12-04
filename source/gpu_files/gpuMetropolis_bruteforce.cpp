@@ -5,6 +5,7 @@
 #include "real_type.h"
 #include "gpuStructures.hpp"
 #include "gpuMetropolis_bruteforce.hpp"
+#include "fortranData.hpp"
 #include "thrust/device_vector.h"
 #include "thrust/host_vector.h"
 
@@ -103,8 +104,12 @@ GpuMetropolis_bruteforce::~GpuMetropolis_bruteforce() {
 }
 
 void GpuMetropolis_bruteforce::rnd_init() {
-    srand(time(NULL));
-    unsigned long long seed = (unsigned long long)rand();
+    unsigned long long seed = FortranData::gpu_rng_seed ?
+        static_cast<unsigned long long>(*FortranData::gpu_rng_seed) : 0ULL;
+    if(seed == 0ULL) {
+        srand(time(NULL));
+        seed = static_cast<unsigned long long>(rand());
+    }
     InitGenerator_bf<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
 }
 

@@ -5,6 +5,7 @@
 #include "real_type.h"
 #include "gpuStructures.hpp"
 #include "gpuMetropolis.hpp"
+#include "fortranData.hpp"
 #include "thrust/device_vector.h"
 #include "thrust/host_vector.h"
 
@@ -344,8 +345,12 @@ void GpuMetropolis::count_spins() {
 }
 
 void GpuMetropolis::rnd_init() {
-    srand(time(NULL));
-    unsigned long long seed = (unsigned long long)rand();
+    unsigned long long seed = FortranData::gpu_rng_seed ?
+        static_cast<unsigned long long>(*FortranData::gpu_rng_seed) : 0ULL;
+    if(seed == 0ULL) {
+        srand(time(NULL));
+        seed = static_cast<unsigned long long>(rand());
+    }
     InitGenerator<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
 }
 
