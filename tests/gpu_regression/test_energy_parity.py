@@ -34,7 +34,9 @@ def main() -> int:
     result = subprocess.run([sys.executable, str(runner), "--binary", str(binary),
                              "--case", "single_spin_zeeman_energy",
                              "--case", "single_spin_mc_uniaxial_k2",
-                             "--case", "sc_dm_uniaxial"], check=False)
+                             "--case", "sc_dm_uniaxial",
+                             "--case", "sc_dm_uniaxial_damping1",
+                             "--case", "sc_dm_uniaxial_convolution"], check=False)
     return result.returncode
 
 

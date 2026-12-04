@@ -204,8 +204,8 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , ene_step(*FortranData::ene_step)
 , ene_buff(*FortranData::ene_buff)
 , ene_types(kernels::measurement::N_ENERGY_TYPES)
-, mub(9.274009994e-24)
-, mry(2.179872325e-21)
+, mub(*FortranData::mub)
+, mry(*FortranData::mry)
 , fcinv(mub / mry)
 {
     

@@ -239,12 +239,15 @@ __global__ void fill_isotropic_dm_kernel(real* __restrict__ kernel_real,
    const unsigned int zx = 2 + 3 * (0 + 3 * (basis_out + basis_count * basis_in));
    const unsigned int zy = 2 + 3 * (1 + 3 * (basis_out + basis_count * basis_in));
 
-   atomicAdd(&kernel_real[cell + grid_size * xy], -dz);
-   atomicAdd(&kernel_real[cell + grid_size * xz], dy);
-   atomicAdd(&kernel_real[cell + grid_size * yx], dz);
-   atomicAdd(&kernel_real[cell + grid_size * yz], -dx);
-   atomicAdd(&kernel_real[cell + grid_size * zx], -dy);
-   atomicAdd(&kernel_real[cell + grid_size * zy], dx);
+   // The convolution indexes kernel displacement as (input - output), while
+   // the sparse Hamiltonian gathers D_ij x M_j at output i.  Transposing the
+   // spatial displacement therefore reverses this antisymmetric DMI tensor.
+   atomicAdd(&kernel_real[cell + grid_size * xy], dz);
+   atomicAdd(&kernel_real[cell + grid_size * xz], -dy);
+   atomicAdd(&kernel_real[cell + grid_size * yx], -dz);
+   atomicAdd(&kernel_real[cell + grid_size * yz], dx);
+   atomicAdd(&kernel_real[cell + grid_size * zx], dy);
+   atomicAdd(&kernel_real[cell + grid_size * zy], -dx);
 }
 
 __global__ void fill_tensor_kernel(real* __restrict__ kernel_real,

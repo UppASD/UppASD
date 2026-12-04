@@ -229,18 +229,23 @@ def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) ->
                 raise AssertionError(
                     f"{case['name']}: energy row-count mismatch at iteration {iteration}: "
                     f"CPU={len(cpu_rows[iteration])}, GPU={len(gpu_rows[iteration])}")
-        cpu = [
-            value
-            for iteration in iterations
-            for row in cpu_rows[iteration]
-            for value in row
-        ]
-        gpu = [
-            value
-            for iteration in iterations
-            for row in gpu_rows[iteration]
-            for value in row
-        ]
+        energy_labels = {"Tot": 0, "Exc": 1, "Ani": 2, "DM": 3, "PD": 4,
+                         "BiqDM": 5, "BQ": 6, "Dip": 7, "Zeeman": 8,
+                         "LSF": 9, "Chir": 10, "Ring": 11, "SA": 12}
+        sum_groups = case.get("energy_sum_groups", [])
+        grouped_indices = [{energy_labels[name] for name in group} for group in sum_groups]
+        omitted_indices = {index for group in grouped_indices for index in group}
+
+        def compared_row(row: list[float]) -> list[float]:
+            grouped = {min(group): sum(row[index] for index in group) for group in grouped_indices}
+            return [grouped[index] if index in grouped else row[index]
+                    for index in range(len(row))
+                    if index not in omitted_indices or index in grouped]
+
+        cpu = [value for iteration in iterations for row in cpu_rows[iteration]
+               for value in compared_row(row)]
+        gpu = [value for iteration in iterations for row in gpu_rows[iteration]
+               for value in compared_row(row)]
         result.append(compare_values("energy", cpu, gpu, rtol, atol))
     return result
 
@@ -341,6 +346,10 @@ def main() -> int:
                 prepare_run(case, defaults, True, gpu_dir)
                 run(binary, cpu_dir)
                 run(binary, gpu_dir)
+                required_log_text = case.get("gpu_log_contains")
+                if required_log_text and required_log_text not in (gpu_dir / "run.log").read_text():
+                    raise AssertionError(f"{case['name']}: GPU run did not activate required path "
+                                         f"{required_log_text!r}")
                 diffs = compare_outputs(case, defaults, cpu_dir, gpu_dir)
                 if "minimum_abs_mz" in case:
                     diffs.extend((assert_easy_axis(case, cpu_dir), assert_easy_axis(case, gpu_dir)))
