@@ -2,6 +2,7 @@
 #include "c_headers.hpp"
 #include "gpuHamiltonianDeviceOps.hpp"
 #include "gpuHamiltonianCalculations.hpp"
+#include "gpuTestHooks.hpp"
 #include "dipoleOpenKernel.hpp"
 #include "tensor.hpp"
 #include "real_type.h"
@@ -807,7 +808,8 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
       gpuHamiltonian.neighbourListsPrepared = true;
 
       if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
-         (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution)) {
+         (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution) &&
+         !gpuTestHooks().retainConvolutionMemory) {
          GPU_STREAM_SYNC(parallel.getWorkStream());
          gpuHamiltonian.nlist.Free();
          gpuHamiltonian.nlistsize.Free();
@@ -899,7 +901,8 @@ else{
    gpuHamiltonian.neighbourListsPrepared = true;
 
    if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
-      (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution)) {
+      (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution) &&
+      !gpuTestHooks().retainConvolutionMemory) {
       GPU_STREAM_SYNC(parallel.getWorkStream());
       gpuHamiltonian.nlist.Free();
       gpuHamiltonian.nlistsize.Free();

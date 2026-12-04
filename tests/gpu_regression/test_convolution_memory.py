@@ -32,7 +32,7 @@ FFT_WORKAREA_MARGIN_BYTES = 1 * 1024 * 1024
 
 def run_one(binary: Path, destination: Path, precision: str, fixture: str,
             ncell: str, compare_outputs: bool,
-            convolution: str) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes], int | None,
+            convolution: str, retain_memory: bool = False) -> tuple[dict[str, tuple[int, int, int]], dict[str, bytes], int | None,
                                        dict[str, tuple[int, int]]]:
     defaults, _ = regression.load_cases(regression.DEFAULT_CASES)
     case = {
@@ -62,6 +62,8 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
     env = os.environ.copy()
     env.update({"OMP_NUM_THREADS": "1", "UPPASD_PRECISION": precision,
                 "UPPASD_GPU_TEST_MEM_SNAPSHOT": "1"})
+    if retain_memory:
+        env["UPPASD_GPU_TEST_RETAIN_CONVOLUTION_MEMORY"] = "1"
     completed = subprocess.run([str(binary)], cwd=destination, env=env, text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log_path = destination / "run.log"
@@ -140,6 +142,8 @@ def main() -> int:
                         help="measure memory on a larger fixture without writing parity outputs")
     parser.add_argument("--assert-saving", action="store_true",
                         help="assert measured setup/first-step saving against staging + sparse-byte estimates")
+    parser.add_argument("--retain-before", action="store_true",
+                        help="use the startup test hook to keep setup allocations in the before run")
     args = parser.parse_args()
     before_bin, after_bin = args.before_bin.resolve(), args.after_bin.resolve()
     if not before_bin.is_file() or not after_bin.is_file():
@@ -151,7 +155,7 @@ def main() -> int:
         compare_outputs = not args.snapshot_only
         before, before_files, expected_saving, before_inventory = run_one(
             before_bin, root / "before", args.precision, args.fixture, args.ncell,
-            compare_outputs, args.convolution)
+            compare_outputs, args.convolution, retain_memory=args.retain_before)
         require_idle_gpu()
         after, after_files, after_expected_saving, after_inventory = run_one(
             after_bin, root / "after", args.precision, args.fixture, args.ncell,

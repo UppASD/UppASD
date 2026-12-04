@@ -20,6 +20,7 @@ struct GpuTestHooks {
    bool traceMcSeed;
    bool traceStaticSq;
    bool reportDmiLayout;
+   bool retainConvolutionMemory;
    bool skipBudget;
    bool hasFreeBytes;
    std::uint64_t freeBytes;
@@ -33,6 +34,7 @@ struct GpuTestHooks {
          traceMcSeed(std::getenv("UPPASD_GPU_TEST_TRACE_MC_SEED") != nullptr),
          traceStaticSq(std::getenv("UPPASD_GPU_TEST_TRACE_STATIC_SQ") != nullptr),
          reportDmiLayout(std::getenv("UPPASD_GPU_TEST_DMI_LAYOUT") != nullptr),
+         retainConvolutionMemory(std::getenv("UPPASD_GPU_TEST_RETAIN_CONVOLUTION_MEMORY") != nullptr),
          skipBudget(gpuTestEnvironmentEnabled("UPPASD_GPU_SKIP_BUDGET")),
          hasFreeBytes(false), freeBytes(0) {
       if(const char* value = std::getenv("UPPASD_GPU_TEST_FREE_BYTES")) {

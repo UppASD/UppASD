@@ -2,6 +2,7 @@
 
 #include "base.hpp"
 #include "real_type.h"
+#include "gpuTestHooks.hpp"
 
 #include <cstdio>
 
@@ -640,11 +641,13 @@ bool GpuLatticeConvolutionHamiltonian::buildIsotropicDmKernel(const GpuTensor<re
    // on-site, biquadratic term handled directly in the unpack/energy kernel.
    assertGpuFft(GPUFFT_EXEC_R2C(kernel_plan, kernel_real.data(), kernel_fft.data()));
    if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS) return false;
-   GPUFFT_DESTROY(kernel_plan);
-   kernel_plan = {};
-   kernel_plan_created = false;
-   kernel_real.Free();
-   kernel_real_allocated = false;
+   if(!gpuTestHooks().retainConvolutionMemory) {
+      GPUFFT_DESTROY(kernel_plan);
+      kernel_plan = {};
+      kernel_plan_created = false;
+      kernel_real.Free();
+      kernel_real_allocated = false;
+   }
    kernel_built = true;
    return true;
 }
@@ -690,11 +693,13 @@ bool GpuLatticeConvolutionHamiltonian::buildTensorKernel(const GpuTensor<real, 4
    // Anisotropy handled on-site in the unpack/energy kernel (see buildIsotropicDmKernel).
    assertGpuFft(GPUFFT_EXEC_R2C(kernel_plan, kernel_real.data(), kernel_fft.data()));
    if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS) return false;
-   GPUFFT_DESTROY(kernel_plan);
-   kernel_plan = {};
-   kernel_plan_created = false;
-   kernel_real.Free();
-   kernel_real_allocated = false;
+   if(!gpuTestHooks().retainConvolutionMemory) {
+      GPUFFT_DESTROY(kernel_plan);
+      kernel_plan = {};
+      kernel_plan_created = false;
+      kernel_real.Free();
+      kernel_real_allocated = false;
+   }
    kernel_built = true;
    return true;
 }
