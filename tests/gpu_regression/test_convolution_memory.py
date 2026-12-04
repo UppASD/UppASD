@@ -21,6 +21,9 @@ import run as regression
 SNAPSHOT = re.compile(r"GPU_MEM_SNAPSHOT (after_setup|after_first_step) free=(\d+) total=(\d+) used=(\d+)")
 RELEASE_ESTIMATE = re.compile(r"Gpu:\s+releasable convolution staging\s+(\d+) B")
 SPARSE_ESTIMATE = re.compile(r"Gpu:\s+releasable SD sparse pair inputs\s+(\d+) B")
+KERNEL_REAL_ESTIMATE = re.compile(
+    r"Gpu:\s+convolution tensor kernel_real \(setup only\)\s+(\d+) B")
+SPARSE_ALLOCATION_ESTIMATE = re.compile(r"Gpu:\s+sparse input\s+\S+\s+(\d+) B")
 OUTPUTS = ("befftot.*.out", "totenergy.*.out", "restart.*.out")
 MOMENTS = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.6, 0.0, 0.8]]
 FFT_WORKAREA_MARGIN_BYTES = 16 * 1024 * 1024
@@ -71,7 +74,21 @@ def run_one(binary: Path, destination: Path, precision: str, fixture: str,
         raise AssertionError("trajectory/restart output missing")
     estimates = RELEASE_ESTIMATE.findall(completed.stdout)
     sparse = SPARSE_ESTIMATE.findall(completed.stdout)
-    expected_saving = int(estimates[0]) + int(sparse[0]) if estimates and sparse else None
+    kernel_real = KERNEL_REAL_ESTIMATE.findall(completed.stdout)
+    sparse_allocations = [int(value) for value in SPARSE_ALLOCATION_ESTIMATE.findall(completed.stdout)]
+    expected_saving = None
+    if convolution == "Y":
+        if len(estimates) != 1 or len(sparse) != 1 or len(kernel_real) != 1:
+            raise AssertionError("convolution run lacks unique staging and per-allocation estimates")
+        if int(estimates[0]) != int(kernel_real[0]):
+            raise AssertionError(
+                f"kernel_real setup estimate={kernel_real[0]} B disagrees with releasable staging="
+                f"{estimates[0]} B")
+        if not sparse_allocations or sum(sparse_allocations) != int(sparse[0]):
+            raise AssertionError(
+                f"sparse per-allocation sum={sum(sparse_allocations)} B disagrees with aggregate="
+                f"{sparse[0]} B")
+        expected_saving = int(kernel_real[0]) + sum(sparse_allocations)
     print(f"MEMORY_DIAGNOSTICS {destination.name} precision={precision}")
     for line in completed.stdout.splitlines():
         if ("planned device tensor inventory" in line or "convolution tensor " in line or
