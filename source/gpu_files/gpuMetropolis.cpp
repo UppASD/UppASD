@@ -6,6 +6,8 @@
 #include "gpuStructures.hpp"
 #include "gpuMetropolis.hpp"
 #include "fortranData.hpp"
+#include <cstdlib>
+#include <cstdio>
 #include "thrust/device_vector.h"
 #include "thrust/host_vector.h"
 
@@ -344,17 +346,23 @@ void GpuMetropolis::count_spins() {
 
 }
 
-void GpuMetropolis::rnd_init() {
+void GpuMetropolis::rnd_init(unsigned long long phaseSeedOffset) {
     unsigned long long seed = FortranData::gpu_rng_seed ?
         static_cast<unsigned long long>(*FortranData::gpu_rng_seed) : 0ULL;
     if(seed == 0ULL) {
         srand(time(NULL));
         seed = static_cast<unsigned long long>(rand());
     }
+    seed += phaseSeedOffset;
+    if(seed == 0ULL) seed = 1ULL;
+    if(std::getenv("UPPASD_GPU_TEST_TRACE_MC_SEED") != nullptr) {
+        std::printf("GPU_TEST_MC_RNG_SEED %llu %llu\n", seed, phaseSeedOffset);
+    }
     InitGenerator<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
 }
 
-unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam, const hostLattice& cpuLattice) {
+unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam,
+                                     const hostLattice& cpuLattice, unsigned long long phaseSeedOffset) {
 
     // Assert that we're not already initialized
     release();
@@ -388,7 +396,7 @@ unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const 
     subIdx_gpu.copy_sync(subIdx_cpu);
 
     count_spins();
-    rnd_init();
+    rnd_init(phaseSeedOffset);
     subL_spnum_gpu.copy_sync(subL_spnum_cpu);
     threads = { thread_num, 1, 1 };
     //printf("MC: HERE - 3\n");

@@ -21,9 +21,17 @@
 
 #include "gpu_wrappers.h"
 #include "gpuCorrelations.hpp"
+#include <cstdlib>
 using ParallelizationHelper = GpuParallelizationHelper;
 
 namespace {
+constexpr unsigned long long MeasurementMcSeedOffset = 0x9E3779B97F4A7C15ULL;
+
+unsigned long long measurementMcSeedOffset() {
+   return std::getenv("UPPASD_GPU_TEST_DISABLE_PHASE_SEED_OFFSET") != nullptr
+      ? 0ULL : MeasurementMcSeedOffset;
+}
+
 void requireSupportedMcHamiltonian(unsigned int doAniso,
                                    const Tensor<unsigned int, 1>& taniso,
                                    bool supportsUniaxial) {
@@ -123,7 +131,7 @@ void GpuSimulation::GpuMCSimulation::MCiphase(GpuSimulation& gpuSim) {
    //printf("HERE - 0\n");
 
    // Initiate MC and Hamiltonian
-   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
+   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice, 0ULL);
    //printf("HERE - 1\n");
    if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
@@ -224,7 +232,8 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
    unsigned int num_subL = 0;
 
    // Initiate MC and Hamiltonian
-   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
+   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice,
+                             measurementMcSeedOffset());
 
    if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
@@ -357,7 +366,7 @@ void GpuSimulation::GpuMCSimulation::MCiphase_bf(GpuSimulation& gpuSim) {
       return;
    }
 
-   if(!gpuMC_bf.initiate(gpuSim.SimParam)) {
+   if(!gpuMC_bf.initiate(gpuSim.SimParam, 0ULL)) {
       std::fprintf(stderr, "GpuMCSimulation_bf: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -453,7 +462,7 @@ void GpuSimulation::GpuMCSimulation::MCmphase_bf(GpuSimulation& gpuSim) {
       return;
    }
 
-   if(!gpuMC_bf.initiate(gpuSim.SimParam)) {
+   if(!gpuMC_bf.initiate(gpuSim.SimParam, measurementMcSeedOffset())) {
       std::fprintf(stderr, "GpuMCSimulation_bf: Hamiltonian failed to initiate!\n");
       return;
    }

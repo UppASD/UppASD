@@ -6,6 +6,8 @@
 #include "gpuStructures.hpp"
 #include "gpuMetropolis_bruteforce.hpp"
 #include "fortranData.hpp"
+#include <cstdlib>
+#include <cstdio>
 #include "thrust/device_vector.h"
 #include "thrust/host_vector.h"
 
@@ -103,17 +105,22 @@ GpuMetropolis_bruteforce::~GpuMetropolis_bruteforce() {
     if (isallocated && !isfreed) { release(); }
 }
 
-void GpuMetropolis_bruteforce::rnd_init() {
+void GpuMetropolis_bruteforce::rnd_init(unsigned long long phaseSeedOffset) {
     unsigned long long seed = FortranData::gpu_rng_seed ?
         static_cast<unsigned long long>(*FortranData::gpu_rng_seed) : 0ULL;
     if(seed == 0ULL) {
         srand(time(NULL));
         seed = static_cast<unsigned long long>(rand());
     }
+    seed += phaseSeedOffset;
+    if(seed == 0ULL) seed = 1ULL;
+    if(std::getenv("UPPASD_GPU_TEST_TRACE_MC_SEED") != nullptr) {
+        std::printf("GPU_TEST_MC_RNG_SEED %llu %llu\n", seed, phaseSeedOffset);
+    }
     InitGenerator_bf<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
 }
 
-bool GpuMetropolis_bruteforce::initiate(const SimulationParameters SimParam) {
+bool GpuMetropolis_bruteforce::initiate(const SimulationParameters SimParam, unsigned long long phaseSeedOffset) {
 
     // Assert that we're not already initialized
     release();
@@ -129,7 +136,7 @@ bool GpuMetropolis_bruteforce::initiate(const SimulationParameters SimParam) {
     isfreed = true;
     taskMax = M * N;
 
-    rnd_init();
+    rnd_init(phaseSeedOffset);
 
    if(d_state.empty()) {
       isallocated = false;
