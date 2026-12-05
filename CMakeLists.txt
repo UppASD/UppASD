@@ -1034,6 +1034,14 @@ if(BUILD_TESTING)
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
+   add_executable(dipole_cpu_mc_delta_tests
+      ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_mc_dipole_delta.f90)
+   set_target_properties(dipole_cpu_mc_delta_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/dipole_cpu_mc_delta_tests)
+   target_link_libraries(dipole_cpu_mc_delta_tests PRIVATE ${UppASD_LIB})
+   add_dependencies(dipole_cpu_mc_delta_tests ${UppASD_LIB})
+   add_test(NAME dipole-cpu-mc-delta COMMAND dipole_cpu_mc_delta_tests)
+
    add_test(NAME dipole-gpu-legacy-rejection
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_gpu_legacy_dipole_rejection.py
          --binary ${TestBinary})

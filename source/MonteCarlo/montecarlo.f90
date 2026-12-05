@@ -265,9 +265,12 @@ contains
                      if (demag=='Y') loc_demag_fld = loc_demag_fld - demag_update(emomM(:,iflip_a(i),k))
                   else
                      ! Metropolis algorithm, either in Ising or Loop Algorithm form
+                     ! loc_mag_fld already contains the current dipolar field.
+                     ! Keep the explicit Qdip/Qdip_macro term disabled here so
+                     ! the local Zeeman delta counts the dipole interaction once.
                      call calculate_energy(Natom, Mensemble, nHam, conf_num, do_dm , do_pd, do_biqdm, do_bq, do_ring, do_chir, do_sa,&
                          emomM, emom, mmom, iflip_a(i), newmom_a(1:3,iflip_a(i),k), loc_mag_fld, de, k, &
-                         mult_axis, do_dip,Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
+                         mult_axis, 0,Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
                          macro_atom_nlist,emomM_macro,icell,macro_mag_trial,macro_trial,exc_inter,do_anisotropy,do_jtensor)
                       !!!  call effective_field(Natom,Mensemble,iflip_a(i),iflip_a(i),emomM,   &
                       !!!     mmom,            &
@@ -852,19 +855,6 @@ contains
          !!! endif
          
       endif
-         ! Dipolar Interaction Jonathan 19-07-2012
-!        if(present(ham%Qdip)) then
-            if(do_dip==1) then
-               do j=1,Natom
-                  !          do k=1,Mensemble
-                  befftemp(1) = befftemp(1) + ham%Qdip(1,1,j,iflip)*emomM(1,j,k) + ham%Qdip(2,1,j,iflip)*emomM(2,j,k) + ham%Qdip(3,1,j,iflip)*emomM(3,j,k)
-                  befftemp(2) = befftemp(2) + ham%Qdip(1,2,j,iflip)*emomM(1,j,k) + ham%Qdip(2,2,j,iflip)*emomM(2,j,k) + ham%Qdip(3,2,j,iflip)*emomM(3,j,k)
-                  befftemp(3) = befftemp(3) + ham%Qdip(1,3,j,iflip)*emomM(1,j,k) + ham%Qdip(2,3,j,iflip)*emomM(2,j,k) + ham%Qdip(3,3,j,iflip)*emomM(3,j,k)
-                  !          end do
-               end do
-            end if
-!        end if
-
          !-----------------------------------------------------------------------------------------------------------------------
 
          ! Add static field
