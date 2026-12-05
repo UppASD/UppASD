@@ -168,7 +168,18 @@ contains
                   do I2=II2,min(II2+block_size_y-1,N2-1)
                      do I1=II1,min(II1+block_size_x-1,N1-1)
                         do I0=1, NA
-                           ii=ii+1 ! Atom counter
+                           if (Natom==NA*N1*N2*N3) then
+                              ! Geometry stores regular lattices in global
+                              ! x-fastest order.  Select the atom for this
+                              ! spatial block instead of assigning the next
+                              ! atom in a block-major traversal.
+                              ii=I0+NA*(I1+N1*(I2+N2*I3))
+                           else
+                              ! Preserve the legacy traversal for incomplete
+                              !/alloy lattices whose atom-to-cell map is not
+                              ! represented by a dense regular index.
+                              ii=ii+1
+                           endif
                            macro_nlistsize(kk)=macro_nlistsize(kk)+1
                            cell_index(ii)=kk
                            macro_atom_nlist(kk,macro_nlistsize(kk))=ii
@@ -273,7 +284,14 @@ contains
                   do ii2=ib2*block_size_y,min((ib2+1)*block_size_y-1,N2-1)
                      do ii1=ib1*block_size_x,min((ib1+1)*block_size_x-1,N1-1)
                         do ibasis=1,NA
-                           iatom=iatom+1
+                           if (Natom==NA*N1*N2*N3) then
+                              ! Match setup_globcoord's global x-fastest atom
+                              ! numbering so the GPU FFT gathers the same
+                              ! atoms as the CPU macrocell path.
+                              iatom=ibasis+NA*(ii1+N1*(ii2+N2*ii3))
+                           else
+                              iatom=iatom+1
+                           endif
                            imacro=regular_fft_grid_channel(ibasis,icell,NA)
                            pme_cell_index(iatom)=imacro
                            pme_macro_nlistsize(imacro)=pme_macro_nlistsize(imacro)+1

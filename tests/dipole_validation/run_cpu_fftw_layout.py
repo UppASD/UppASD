@@ -45,10 +45,30 @@ def moments(natom: int, seed: int) -> str:
     return "\n".join(rows) + "\n"
 
 
+def block_uniform_moments(shape: tuple[int, int, int], block: tuple[int, int, int]) -> str:
+    """Moments constant in each block, with alternating block directions."""
+    rows = ["# restart data", "# file type R", "# mode S", f"# atoms {math.prod(shape)}",
+            "# ensembles 1", "# columns", "# iter ens atom magnitude mx my mz"]
+    atom = 0
+    for z in range(shape[2]):
+        for y in range(shape[1]):
+            for x in range(shape[0]):
+                atom += 1
+                block_id = (x // block[0], y // block[1], z // block[2])
+                sign = -1.0 if sum(block_id) % 2 else 1.0
+                # Two non-collinear directions make axis/block mapping visible.
+                direction = (sign * 0.6, 0.8, 0.0) if block_id[0] % 2 == 0 else (0.0, sign * 0.6, 0.8)
+                norm = math.sqrt(sum(component * component for component in direction))
+                rows.append("0 1 {} 1 {:.17g} {:.17g} {:.17g}".format(
+                    atom, *(component / norm for component in direction)))
+    return "\n".join(rows) + "\n"
+
+
 def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int,
                mode: int, seed: int, *, gpu_mode: str = "OFF", do_gpu: str = "N",
                gpu_measurements: str = "N",
-               macro_block: tuple[int, int, int] | None = None) -> tuple[list[tuple[float, float, float]], float]:
+               macro_block: tuple[int, int, int] | None = None,
+               uniform_blocks: bool = False, first_sample: bool = False) -> tuple[list[tuple[float, float, float]], float]:
     name = "{}x{}x{}_b{}_d{}".format(*shape, basis, mode)
     case = root / name
     shutil.copytree(FIXTURE, case)
@@ -97,7 +117,12 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
     (case / "posfile").write_text("\n".join(position_rows) + "\n")
     (case / "jfile").write_text("\n".join(exchange_rows) + "\n")
     natom = math.prod(shape) * basis
-    (case / "startmom").write_text(moments(natom, seed))
+    if uniform_blocks:
+        if not macro_block:
+            raise ValueError("uniform-block moments require macro_block")
+        (case / "startmom").write_text(block_uniform_moments(shape, macro_block))
+    else:
+        (case / "startmom").write_text(moments(natom, seed))
 
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
@@ -128,10 +153,10 @@ def write_case(root: Path, binary: Path, shape: tuple[int, int, int], basis: int
     if not complete:
         raise AssertionError(f"{name}: no complete field sample in {field_path}")
     # GPU writers can enqueue the initial and final samples in either order.
-    # Compare both backends at the latest complete sample, which is the same
-    # post-step state for this one-step validation case.
-    _, _, latest_fields = max(complete, key=lambda sample: sample[0])
-    fields = [latest_fields[atom] for atom in range(1, natom + 1)]
+    # A caller checking first-evaluation setup must select the initial sample;
+    # other parity cases compare the same post-step latest sample.
+    _, _, chosen_fields = (min if first_sample else max)(complete, key=lambda sample: sample[0])
+    fields = [chosen_fields[atom] for atom in range(1, natom + 1)]
 
     energy_path = case / f"totenergy.{simid}.out"
     columns: list[str] | None = None
