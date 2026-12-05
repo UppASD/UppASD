@@ -59,7 +59,7 @@ contains
       use HamiltonianActions, only : effective_field
       use InputData, only : NA, N1, N2, N3, demag, ham_inp
       use DemagField
-      use DipoleManager, only : dipole_field_calculation
+      use DipoleManager, only : dipole_field_calculation, dipolar_field, macro_dipolar_field
 
             !
       implicit none
@@ -213,7 +213,7 @@ contains
             ! The field is stored in the bfield array which then is passed to the main loop
             ! This is inefficient for the brute-force methods, but it the best way to ensure
             ! that the FFT approaches can be used in an appropriate way
-            if (ham_inp%do_dip>0) then
+            if (ham_inp%do_dip==3) then
                call timing(0,'Hamiltonian   ','OF')
                call timing(0,'Dipolar Int.  ','ON')
                beff = 0.0_dblprec
@@ -228,7 +228,8 @@ contains
             do i=1, Natom
                do k=1,mensemble
                   if (demag=='Y') loc_demag_fld = loc_demag_fld + demag_update(emomM(:,iflip_a(i),k))
-                  loc_mag_fld = extfield + beff(:,iflip_a(i),k) + loc_demag_fld
+                  loc_mag_fld = extfield + loc_demag_fld
+                  if (do_dip==3) loc_mag_fld = loc_mag_fld + beff(:,iflip_a(i),k)
                   if (mode=='H') then
                      ! Heat bath algorithm
                      !call calculate_efield(Natom, Mensemble, conf_num,  do_dm,  do_pd, do_biqdm, do_bq, do_chir, &
@@ -254,6 +255,14 @@ contains
                         !! !print '(a,3f12.6)', 'SD: ',totfield
                      end if
 
+                     ! For do_dip 1/2, evaluate the dipole field from the live
+                     ! moments for this flip. The do_dip 3 FFT field remains a
+                     ! per-sweep approximation because accepted flips do not
+                     ! trigger an FFT refresh.
+                     if (do_dip==1) call dipolar_field(iflip_a(i),k,totfield,Natom,Mensemble,emomM,ham%Qdip)
+                     if (do_dip==2) call macro_dipolar_field(iflip_a(i),k,totfield,Natom,Num_macro,&
+                        Mensemble,cell_index,emomM_macro,ham%Qdip_macro)
+
                      ! Adding dipole field part
                      !totfield=totfield - beff(:,iflip_a(i),k)
                      !
@@ -264,13 +273,12 @@ contains
 
                      if (demag=='Y') loc_demag_fld = loc_demag_fld - demag_update(emomM(:,iflip_a(i),k))
                   else
-                     ! Metropolis algorithm, either in Ising or Loop Algorithm form
-                     ! loc_mag_fld already contains the current dipolar field.
-                     ! Keep the explicit Qdip/Qdip_macro term disabled here so
-                     ! the local Zeeman delta counts the dipole interaction once.
+                     ! Metropolis algorithm, either in Ising or Loop Algorithm form.
+                     ! do_dip 1/2 use the explicit live Qdip sum in calculate_energy;
+                     ! do_dip 3 uses its once-per-sweep field as an approximation.
                      call calculate_energy(Natom, Mensemble, nHam, conf_num, do_dm , do_pd, do_biqdm, do_bq, do_ring, do_chir, do_sa,&
                          emomM, emom, mmom, iflip_a(i), newmom_a(1:3,iflip_a(i),k), loc_mag_fld, de, k, &
-                         mult_axis, 0,Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
+                         mult_axis, merge(0,do_dip,do_dip==3),Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
                          macro_atom_nlist,emomM_macro,icell,macro_mag_trial,macro_trial,exc_inter,do_anisotropy,do_jtensor)
                       !!!  call effective_field(Natom,Mensemble,iflip_a(i),iflip_a(i),emomM,   &
                       !!!     mmom,            &

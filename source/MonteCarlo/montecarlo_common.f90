@@ -778,8 +778,8 @@ contains
          do j=1, Num_macro
             do mu=1,3
                do nu=1,3
-                  e_c=e_c-emomM_macro(mu,icell,k)*ham%Qdip_macro(nu,mu,j,icell)*emomM_macro(nu,j,k)/macro_nlistsize(icell)
-                  e_t=e_t-macro_trial(mu)*ham%Qdip_macro(nu,mu,j,icell)*emomM_macro(nu,j,k)/macro_nlistsize(icell)
+                  e_c=e_c-emomM_macro(mu,icell,k)*ham%Qdip_macro(nu,mu,j,icell)*emomM_macro(nu,j,k)
+                  e_t=e_t-macro_trial(mu)*ham%Qdip_macro(nu,mu,j,icell)*emomM_macro(nu,j,k)
                enddo
             enddo
          enddo

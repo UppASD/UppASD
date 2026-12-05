@@ -13,6 +13,7 @@ program test_cpu_mc_dipole_delta
    real(dblprec) :: macro_moments(3,2),macro_fields(3,2),random_values(3)
    integer, allocatable :: seed(:)
    integer :: i,flip,do_dip,mc_mode,icell,seed_size
+   real(dblprec) :: sweep_field(3,n,1), max_dip3_error
 
    mub=1.0_dblprec
    call random_seed(size=seed_size)
@@ -52,10 +53,14 @@ program test_cpu_mc_dipole_delta
       mom(:,i,1)=mom(:,i,1)*mmom(i,1)
    end do
 
+   max_dip3_error=0.0_dblprec
    do do_dip=1,3
-      call update_dipole_field(do_dip,mom,q,qmacro,field,macro_moments,macro_fields)
-      emomM_macro(:,:,1)=macro_moments
       do mc_mode=1,2
+         ! A sweep starts with one field snapshot. For 1/2 the live Q sums
+         ! are recomputed after every accepted flip; for 3 the FFT snapshot
+         ! is intentionally held for the sweep (documented approximation).
+         call update_dipole_field(do_dip,mom,q,qmacro,sweep_field,macro_moments,macro_fields)
+         emomM_macro(:,:,1)=macro_moments
          do flip=1,nflip
             i=modulo(flip*5+do_dip,n)+1
             call random_number(random_values)
@@ -68,32 +73,33 @@ program test_cpu_mc_dipole_delta
             call update_dipole_field(do_dip,mom,q,qmacro,field,macro_moments,macro_fields)
             emomM_macro(:,:,1)=macro_moments
             if(mc_mode==1) then
-               ! The production M path receives the assembled local dipole
-               ! field through its Zeeman vector and disables the second Q path.
                call calculate_energy(n,1,1,1,0,0,0,0,0,0,0,mom,emom,mmom,i,trial/mmom(i,1), &
-                  field(:,i,1),de,1,'N',0,Num_macro,max_num_atom_macro_cell,cell_index, &
-                  macro_nlistsize,macro_atom_nlist,emomM_macro,icell,norm,macro_fields(:,1),'N',0,0)
-               if(do_dip<3) then
-                  call calculate_energy(n,1,1,1,0,0,0,0,0,0,0,mom,emom,mmom,i,trial/mmom(i,1), &
-                     field(:,i,1),de_explicit,1,'N',do_dip,Num_macro,max_num_atom_macro_cell, &
-                     cell_index,macro_nlistsize,macro_atom_nlist,emomM_macro,icell,norm, &
-                     macro_fields(:,1),'N',0,0)
-                  if(abs(de_explicit-delta)<1.0e-9_dblprec*max(1.0_dblprec,abs(delta))) then
-                     error stop 'explicit Qdip path unexpectedly agrees after local dipole field was included'
-                  endif
+                  [0.0_dblprec,0.0_dblprec,0.0_dblprec],de,1,'N',do_dip,Num_macro, &
+                  max_num_atom_macro_cell,cell_index,macro_nlistsize,macro_atom_nlist, &
+                  emomM_macro,icell,norm,macro_fields(:,1),'N',0,0)
+            else
+               if(do_dip==3) then
+                  de=-dot_product(trial-mom(:,i,1),sweep_field(:,i,1))
+               else
+                  de=-dot_product(trial-mom(:,i,1),field(:,i,1))
+               endif
+            endif
+            if(do_dip<3) then
+               if(abs(de-delta)>2.0e-11_dblprec*max(1.0_dblprec,abs(delta))) then
+                  write(*,'(a,3i4,3es22.12)') 'FAIL live dipole MC delta: ',do_dip,mc_mode,flip,de,delta,de-delta
+                  error stop 1
                endif
             else
-               ! The heat-bath path uses the same local field slope for one flip.
-               de=-dot_product(trial-mom(:,i,1),field(:,i,1))
+               max_dip3_error=max(max_dip3_error,abs(de-delta))
             endif
-            if(abs(de-delta)>2.0e-11_dblprec*max(1.0_dblprec,abs(delta))) then
-               write(*,'(a,3i4,3es22.12)') 'FAIL dipole MC delta: ',do_dip,mc_mode,flip,de,delta,de-delta
-               error stop 1
-            endif
+            ! Force this trial to be accepted so later checks exercise the
+            ! post-acceptance moments within the same sweep.
+            mom(:,i,1)=trial
+            emom(:,i,1)=trial/mmom(i,1)
          end do
       end do
    end do
-   write(*,'(a)') 'PASS CPU MC dipole single-flip deltas for do_dip=1,2,3 in M and H paths'
+   write(*,'(a,es12.4)') 'PASS do_dip=1/2 sequence-of-flips deltas; do_dip=3 max stale-field error=',max_dip3_error
 
 contains
 
@@ -132,7 +138,7 @@ contains
       if(path==2) then
          macros(:,1)=sum(spins(:,1:n/2,1),dim=2)
          macros(:,2)=sum(spins(:,n/2+1:n,1),dim=2)
-         do cell=1,2
+      do cell=1,2
             source=3-cell
             if(cell==1) then
                cell_kernel=macro_kernel
