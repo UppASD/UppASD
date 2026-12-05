@@ -71,7 +71,7 @@
      "file_overrides": {"kfile": "1 1 0.10 0.20 0.0 0.0 1.0 0.0\n"},
      "statistical_energy": {"burn_fraction": 0.2, "minimum_samples": 100, "batch_count": 20, "confidence_sigma": 3.0},
      "cpu_overrides": {"do_gpu_mc": "N"},
-     "overrides": {"mode": "M", "temp": "50.0", "mcnstep": "50000", "ene_step": "10", "do_gpu_mc": "Y"}},
+     "overrides": {"mode": "M", "temp": "50.0", "mcnstep": "50000", "ene_step": "10", "do_gpu_mc": "Y", "gpu_rng_seed": "24680"}},
     {"name": "single_spin_zeeman_energy", "fixture": "tests/dipole_validation/wp5_e2e", "steps": 1, "compare": ["energy"],
      "restart_moments": [[0.0, 0.0, 1.0]],
      "cpu_overrides": {"do_gpu_llg": "N"},

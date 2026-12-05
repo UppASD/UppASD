@@ -53,7 +53,7 @@ def base_case(name: str, steps: int, temperature: float) -> dict:
             "ncell": "4 4 2", "BC": "P P P", "do_reduced": "Y", "aunits": "N",
             "do_gpu_convolution": "N", "do_avrg": "N", "do_sc": "N", "skyno": "N",
             "do_meminfo": "0", "plotenergy": "0", "temp": f"{temperature:.1f}",
-            "timestep": "1.0d-4", "damping": "0.4",
+            "timestep": "1.0d-4", "damping": "0.4", "gpu_rng_seed": "24680",
         },
     }
 
