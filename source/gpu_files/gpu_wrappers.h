@@ -64,8 +64,12 @@
       #define GPU_WAVEFRONT_SIZE __AMDGCN_WAVEFRONT_SIZE__
     #elif defined(__AMDGCN_WAVEFRONT_SIZE)
       #define GPU_WAVEFRONT_SIZE __AMDGCN_WAVEFRONT_SIZE
+    #elif defined(__GFX9__)
+      #define GPU_WAVEFRONT_SIZE 64
+    #elif defined(__GFX10__) || defined(__GFX11__) || defined(__GFX12__)
+      #define GPU_WAVEFRONT_SIZE 32
     #else
-      #error "HIP device compilation must expose the AMDGCN wavefront size"
+      #error "HIP device compilation requires a known AMDGCN wavefront size"
     #endif
   #else
     #ifndef UPPASD_HIP_WAVEFRONT_SIZE
