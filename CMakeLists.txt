@@ -1166,6 +1166,15 @@ if(BUILD_TESTING)
          TIMEOUT 180
          ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
+      add_test(NAME gpu-thermal-langevin-equilibrium
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_langevin_equilibrium.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-thermal-langevin-equilibrium PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};thermal"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 1200
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
       # Independent GPU DMI dimer oracle; the helper is part of the ordinary
       # GPU Hamiltonian device layer, independent of the removed runtime.
       add_executable(gpu_dmi_dimer_tests

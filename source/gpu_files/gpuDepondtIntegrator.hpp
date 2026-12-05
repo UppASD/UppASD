@@ -20,7 +20,6 @@ private:
    real k_bolt;
    real mub;
    real damping;
-   real dp_factor;
 
    // Integrator parameters
    char stt;  // Spin transfer torque mode
