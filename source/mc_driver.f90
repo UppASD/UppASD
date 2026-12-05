@@ -28,6 +28,8 @@ module mc_driver
 
    implicit none
 
+   logical, save :: warned_do_dip3_mc = .false.
+
    public
 
 contains
@@ -65,6 +67,8 @@ contains
       real(dblprec) :: mc_avcum,mc_avsus
       real(dblprec) :: mavg
       real(dblprec), dimension(3) :: iphfield0
+
+      call warn_mc_fft_dipole_approximation()
 
       ! Write header for moment file
       write (filn,'(''mcinitial.'',a,''.out'')') trim(simid)
@@ -264,6 +268,8 @@ contains
       real(dblprec) :: temprescale,temprescalegrad,dummy,totene
       real(dblprec), dimension(3) :: hfield0
 
+      call warn_mc_fft_dipole_approximation()
+
       call timing(0,'MonteCarlo    ','ON')
 
       ! Flag for G(q) sampling and G(r) calculation
@@ -443,6 +449,16 @@ contains
       close(11)
       call timing(0,'Measurement   ','OF')
    end subroutine mc_mphase
+
+   subroutine warn_mc_fft_dipole_approximation()
+      use InputData, only : ham_inp
+      implicit none
+
+      if (.not.warned_do_dip3_mc .and. ham_inp%do_dip==3) then
+         write(*,'(a)') ' WARNING: do_dip=3 FFT dipole field is refreshed only once per MC sweep; accepted flips use the stale field.'
+         warned_do_dip3_mc=.true.
+      endif
+   end subroutine warn_mc_fft_dipole_approximation
 
    !---------------------------------------------------------------------------------
    !> @brief
