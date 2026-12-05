@@ -1034,6 +1034,13 @@ if(BUILD_TESTING)
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
+   add_test(NAME dipole-cpu-ewald-refusal
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_do_ewald_refusal.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-cpu-ewald-refusal PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
    add_executable(dipole_cpu_mc_delta_tests
       ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_mc_dipole_delta.f90)
    set_target_properties(dipole_cpu_mc_delta_tests PROPERTIES

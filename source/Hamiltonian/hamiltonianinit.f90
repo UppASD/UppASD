@@ -58,7 +58,7 @@ contains
       use HamiltonianMacroBlocks, only : ham_macroblock_layout, build_macroblock_layout
       use clusters,        only : allocate_cluster_hamiltoniandata,                 &
          allocate_cluster_dmhamiltoniandata, allocate_cluster_anisotropies, ham_clus
-      use InputData,       only : ham_inp
+      use InputData,       only : ham_inp, do_gpu
       !use InputData,       only : jij_scale, dm_scale, ea_model, ea_sigma
       use NeighbourMap,    only : setup_nm_nelem
       use InducedMoments
@@ -70,7 +70,6 @@ contains
       use PrintHamiltonian
       use LatticeHamiltonianInit, only : setup_neighbour_latticehamiltonian
       use DipoleManager, only : dipole_setup
-      use InputData, only : ham_inp
 
       !.. Implicit declarations
       implicit none
@@ -482,6 +481,9 @@ contains
             end if
       endif
       ! Setup the dipole-dipole interactions
+      if (do_gpu/='Y' .and. ham_inp%do_ewald=='Y') then
+         error stop 'CPU do_ewald is unsupported; use GPU gpu_dipole_mode EWALD3D_FFT for fully periodic spin dynamics'
+      endif
       if (ham_inp%do_dip>0) then
          if (BC1=='P'.or.BC2=='P'.or.BC3=='P') then
             if (BC1=='P'.and.BC2=='P'.and.BC3=='P') then
