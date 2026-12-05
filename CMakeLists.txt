@@ -1027,10 +1027,10 @@ if(BUILD_TESTING)
    add_test(NAME gpu-hamiltonian-refusal-audit
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_refusal_audit.py)
 
-   add_test(NAME dipole-periodic-cpu-warning
+   add_test(NAME dipole-periodic-cpu-refusal
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_periodic_cpu_warning.py
          --binary ${TestBinary})
-   set_tests_properties(dipole-periodic-cpu-warning PROPERTIES
+   set_tests_properties(dipole-periodic-cpu-refusal PROPERTIES
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
