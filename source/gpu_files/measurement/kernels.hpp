@@ -108,21 +108,22 @@ namespace kernels::measurement
                                                          BinderCumulantData& d);
 
     // Gradient of magnetization field
-    __global__ void grad_moments(const GpuTensor<real, 3> emomM,
+    __global__ void grad_moments(const GpuTensor<real, 3> emom,
                                  const GpuTensor<real, 3> dxyz_vec,
                                  const GpuTensor<int, 2> dxyz_atom,
                                  const GpuTensor<int, 1> dxyz_list,
                                  GpuTensor<real, 4> grad_mom);
 
     // Pontryagin (brute force) over (atom, ensemble): two-phase reduce
-    __global__ void pontryagin_no_partial(const GpuTensor<real, 3> emomM,
+    __global__ void pontryagin_no_partial(const GpuTensor<real, 3> emom,
                                           const GpuTensor<real, 4> grad_mom,
                                           SumPart* __restrict__ block_parts);
 
     __global__ void pontryagin_no_finalize(const SumPart* __restrict__ block_parts,
                                            uint nblocks_total,
                                            uint ensembles,
-                                           uint sk_num_count,
+                                           uint NA,
+                                           SkyrmionNumberData& stats,
                                            SkyrmionNumberData& d);
 
     // Delaunay triangulation (0-based vertex ids), simp has extents (3, nsimp)
@@ -138,8 +139,9 @@ namespace kernels::measurement
 
     __global__ void pontryagin_tri_finalize(const SumPart* __restrict__ block_parts,
                                             uint nblocks_total,
+                                            uint NA,
                                             uint ensembles,
-                                            uint sk_num_count,
+                                            SkyrmionNumberData& stats,
                                             SkyrmionNumberData& d);
 
     __global__ void averageEnergy_partial(const GpuTensor<real, 2> energyM,

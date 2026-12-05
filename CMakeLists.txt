@@ -561,6 +561,27 @@ elseif(USE_HIP)
    if(NOT CMAKE_HIP_ARCHITECTURES)
       set(CMAKE_HIP_ARCHITECTURES "gfx90a")
    endif()
+   set(UPPASD_HIP_HAS_WAVE32 FALSE)
+   set(UPPASD_HIP_HAS_WAVE64 FALSE)
+   foreach(UPPASD_HIP_ARCH IN LISTS CMAKE_HIP_ARCHITECTURES)
+      string(TOLOWER "${UPPASD_HIP_ARCH}" UPPASD_HIP_ARCH_LOWER)
+      if(UPPASD_HIP_ARCH_LOWER MATCHES "^gfx(10|11|12)")
+         set(UPPASD_HIP_HAS_WAVE32 TRUE)
+      else()
+         set(UPPASD_HIP_HAS_WAVE64 TRUE)
+      endif()
+   endforeach()
+   if(UPPASD_HIP_HAS_WAVE32 AND UPPASD_HIP_HAS_WAVE64)
+      message(FATAL_ERROR
+         "CMAKE_HIP_ARCHITECTURES mixes wave32 (gfx10/11/12) and wave64 targets; UppASD's host wavefront constant can represent only one size")
+   endif()
+   if(UPPASD_HIP_HAS_WAVE32)
+      set(UPPASD_HIP_WAVEFRONT_SIZE 32)
+   else()
+      set(UPPASD_HIP_WAVEFRONT_SIZE 64)
+   endif()
+   target_compile_definitions(${UppASD_LIB} PRIVATE
+      UPPASD_HIP_WAVEFRONT_SIZE=${UPPASD_HIP_WAVEFRONT_SIZE})
    SET_TARGET_PROPERTIES(${UppASD_LIB} PROPERTIES HIP_ARCHITECTURES "${CMAKE_HIP_ARCHITECTURES}")
    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} --offload-arch=${CMAKE_HIP_ARCHITECTURES}")
    message(STATUS "HIP GPU architecture: ${CMAKE_HIP_ARCHITECTURES}")
@@ -870,6 +891,7 @@ endif (RUN_GNEB_TESTS)
 #######hip here????
 if (RUN_CUDA_TESTS)
 add_test(NAME cuda-tests  COMMAND python3 -u bergtest.py --file cudatests.yaml --binary ${TestBinary}  WORKING_DIRECTORY ${TestDIR})
+   set_tests_properties(cuda-tests PROPERTIES ENVIRONMENT "UPPASD_PRECISION=${UPPASD_PRECISION}")
 endif (RUN_CUDA_TESTS)
 if(BUILD_TESTING)
    # BlockTopology is shared by surviving macrocell/coarse-block and dipole
@@ -890,6 +912,42 @@ if(BUILD_TESTING)
       Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/dmi_dimer_energy_tests)
    target_link_libraries(dmi_dimer_energy_tests PRIVATE ${UppASD_LIB})
    add_test(NAME dmi-dimer-energy COMMAND dmi_dimer_energy_tests)
+
+   add_executable(sa_dimer_energy_tests tests/hamiltonian/test_sa_dimer_energy.f90)
+   set_target_properties(sa_dimer_energy_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/sa_dimer_energy_tests)
+   target_link_libraries(sa_dimer_energy_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME sa-dimer-energy COMMAND sa_dimer_energy_tests)
+
+   # Scalar chirality field/energy consistency on a periodic three-spin triangle.
+   add_executable(chirality_energy_tests tests/hamiltonian/test_chirality_energy.f90)
+   set_target_properties(chirality_energy_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/chirality_energy_tests)
+   target_link_libraries(chirality_energy_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME chirality-energy COMMAND chirality_energy_tests)
+
+   # BIQDM field/energy consistency across production, legacy and MC CPU paths.
+   add_executable(biqdm_energy_tests
+      ${CMAKE_SOURCE_DIR}/source/Hamiltonian/applyhamiltonian.f90
+      ${CMAKE_SOURCE_DIR}/tests/hamiltonian/test_biqdm_energy.f90)
+   set_target_properties(biqdm_energy_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/biqdm_energy_tests)
+   target_link_libraries(biqdm_energy_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME biqdm-energy COMMAND biqdm_energy_tests)
+
+   # CPU heat-bath fields must use the same K1/K2 derivative as the
+   # canonical onsite energy and production Hamiltonian field.
+   add_executable(uniaxial_k2_mc_field_tests tests/hamiltonian/test_uniaxial_k2_mc_field.f90)
+   set_target_properties(uniaxial_k2_mc_field_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/uniaxial_k2_mc_field_tests)
+   target_link_libraries(uniaxial_k2_mc_field_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME uniaxial-k2-mc-field COMMAND uniaxial_k2_mc_field_tests)
+
+   add_executable(skyrmion_unit_vector_tests tests/hamiltonian/test_skyrmion_unit_vectors.f90)
+   set_target_properties(skyrmion_unit_vector_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/skyrmion_unit_vector_tests)
+   target_link_libraries(skyrmion_unit_vector_tests PRIVATE ${UppASD_LIB})
+   add_test(NAME skyrmion-unit-vectors COMMAND skyrmion_unit_vector_tests)
 
    # CPU-HAM-01A: the canonical production field path must produce identical
    # fields with energy enabled/disabled, while the energy reduction is gated.
@@ -979,6 +1037,60 @@ if(BUILD_TESTING)
    add_test(NAME dipole-open-fft-oracle
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_open_fft_oracle.py -v)
 
+   add_test(NAME gpu-hamiltonian-refusal-audit
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_refusal_audit.py)
+
+   add_test(NAME dipole-periodic-cpu-policy
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_periodic_cpu_warning.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-periodic-cpu-policy PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
+   add_test(NAME dipole-cpu-ewald-refusal
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_do_ewald_refusal.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-cpu-ewald-refusal PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
+   add_executable(dipole_cpu_mc_delta_tests
+      ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_mc_dipole_delta.f90)
+   set_target_properties(dipole_cpu_mc_delta_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/dipole_cpu_mc_delta_tests)
+   target_link_libraries(dipole_cpu_mc_delta_tests PRIVATE ${UppASD_LIB})
+   add_dependencies(dipole_cpu_mc_delta_tests ${UppASD_LIB})
+   add_test(NAME dipole-cpu-mc-delta COMMAND dipole_cpu_mc_delta_tests)
+
+   add_test(NAME dipole-gpu-legacy-rejection
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_gpu_legacy_dipole_rejection.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-gpu-legacy-rejection PROPERTIES
+      TIMEOUT 10
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
+   add_test(NAME dipole-vacancy-alloy-macro-refusal
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_vacancy_alloy_macro_refusal.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-vacancy-alloy-macro-refusal PROPERTIES
+      TIMEOUT 45
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
+   if(USE_FFTW)
+      add_test(NAME dipole-cpu-fftw-layout
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
+                 --binary ${TestBinary})
+      set_tests_properties(dipole-cpu-fftw-layout PROPERTIES
+         TIMEOUT 10
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+      add_test(NAME dipole-cpu-macro-trajectory
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_macro_trajectory.py
+            --binary ${TestBinary})
+      set_tests_properties(dipole-cpu-macro-trajectory PROPERTIES
+         TIMEOUT 10
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+   endif()
+
    add_executable(dipole_open_host_tests
       ${CMAKE_SOURCE_DIR}/source/gpu_files/dipoleOpenKernel.cpp
       ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_host_open_dipole_kernel.cpp)
@@ -1006,6 +1118,82 @@ if(BUILD_TESTING)
       else()
          set(DIPOLE_GPU_LABEL hip)
       endif()
+
+      add_test(NAME gpu-sparse-fallback-guard
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_sparse_fallback_guard.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-sparse-fallback-guard PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 60
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
+      add_test(NAME gpu-phase-thermal-rng
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_phase_thermal_rng.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-phase-thermal-rng PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-phase-mc-rng
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_phase_mc_rng.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-phase-mc-rng PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-dmi-convolution-field-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_dmi_convolution_field_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-dmi-convolution-field-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME dipole-na1-block-coarse-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_block_coarse_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(dipole-na1-block-coarse-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-measurement-field-output-refusal
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_measurement_output_refusal.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-measurement-field-output-refusal PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      set(gpu_thermal_test_args)
+      if(USE_FAST_COPY)
+         list(APPEND gpu_thermal_test_args --fast-copy)
+      endif()
+      add_test(NAME gpu-thermal-field-output-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_thermal_field_output_parity.py
+                 --binary ${TestBinary} --precision ${UPPASD_PRECISION} ${gpu_thermal_test_args})
+      set_tests_properties(gpu-thermal-field-output-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-thermal-langevin-equilibrium
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_langevin_equilibrium.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-thermal-langevin-equilibrium PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};thermal"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 1200
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       # Independent GPU DMI dimer oracle; the helper is part of the ordinary
       # GPU Hamiltonian device layer, independent of the removed runtime.
@@ -1046,7 +1234,7 @@ if(BUILD_TESTING)
       endif()
       add_test(NAME dipole-gpu-fft-convolution COMMAND dipole_gpu_fft_tests)
       set_tests_properties(dipole-gpu-fft-convolution
-         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole")
+         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole" SKIP_RETURN_CODE 77)
 
       # Test-only OPEN_FFT E2E seam.  It has no production selector, but
       # exercises both the explicit-tensor diagnostics and the production
@@ -1076,7 +1264,74 @@ if(BUILD_TESTING)
       endif()
       add_test(NAME dipole-open-fft-layout COMMAND dipole_open_fft_layout_tests)
       set_tests_properties(dipole-open-fft-layout
-         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole")
+         PROPERTIES LABELS "gpu;${DIPOLE_GPU_LABEL};dipole" SKIP_RETURN_CODE 77)
+
+      set(OPEN_FFT_PARITY_PRECISION_ARGUMENT)
+      if(UPPASD_PRECISION STREQUAL "SINGLE")
+         set(OPEN_FFT_PARITY_PRECISION_ARGUMENT --fp32)
+      endif()
+      add_test(NAME dipole-cpu-gpu-open-fft-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_cpu_gpu_open_fft_parity.py
+                 --binary ${TestBinary} ${OPEN_FFT_PARITY_PRECISION_ARGUMENT})
+      set_tests_properties(dipole-cpu-gpu-open-fft-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1")
+
+      add_test(NAME dipole-p0-t1-cross-mode-matrix
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py
+                 --binary ${TestBinary} --include-gpu)
+      set_tests_properties(dipole-p0-t1-cross-mode-matrix PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME dipole-p0-t4-time-order
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_p0_t4_dynamics.py
+                 --binary ${TestBinary} --include-gpu)
+      set_tests_properties(dipole-p0-t4-time-order PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-skyrmion-q-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_skyrmion_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-skyrmion-q-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-autocorrelation-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_autocorrelation_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-autocorrelation-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};correlation"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-static-sq-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_static_sq_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-static-sq-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};correlation"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME gpu-energy-column-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_energy_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(gpu-energy-column-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       # Explicit performance harness.  It is a build target rather than a
       # CTest because timings are hardware-dependent and are recorded by WP9

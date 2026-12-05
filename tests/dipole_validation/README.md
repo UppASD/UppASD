@@ -1,15 +1,18 @@
 # Dipole validation fixtures
 
-Generate the deterministic fixtures from the user-maintained SC bases:
+Generate the deterministic fixtures from the tracked `wp5_e2e` base input:
 
 ```bash
 python3 tests/dipole_validation/generate_cases.py --output /tmp/uppasd-dipole-cases
 ```
 
-Each finite case contains `analytic_reference.json`, calculated independently
-from the point-dipole tensor in SI units. These references are not copied from
-UppASD CPU output. `sc2d_macro_edges` is deliberately an aggregation/layout
-case rather than an atomistic analytic oracle.
+The generator is self-contained; it does not depend on untracked
+`tests/SC3d_dipole` or `tests/SC2d_dipole` directories. Each finite case
+contains `analytic_reference.json`, calculated independently from the
+point-dipole tensor in SI units. These references are not copied from UppASD
+CPU output. The Bohr magneton constant matches `source/Parameters/constants.f90`.
+`sc2d_macro_edges` is deliberately an aggregation/layout case rather than an
+atomistic analytic oracle.
 
 The generator enables `do_prn_beff Y`, which makes UppASD write
 `befftot.<simid>.out` in Tesla. After running a finite generated case, compare

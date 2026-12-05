@@ -12,6 +12,16 @@
 #include <string>
 #include <vector>
 
+#if defined(CUDA_V)
+#include <cuda_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT cudaGetDeviceCount
+#define TEST_GPU_SUCCESS cudaSuccess
+#elif defined(HIP_V)
+#include <hip/hip_runtime.h>
+#define TEST_GPU_GET_DEVICE_COUNT hipGetDeviceCount
+#define TEST_GPU_SUCCESS hipSuccess
+#endif
+
 namespace {
 
 constexpr bool fp64_storage = sizeof(real) == sizeof(double);
@@ -755,6 +765,22 @@ void runAlphaAndPropertySuite() {
       zero_error = std::max(zero_error, std::abs(zero_result.fields[index]));
    }
    const double changed_energy_error = std::abs(sequence[1].energies[0] - sequence[0].energies[0]);
+
+   // The Ewald GPU backend must derive its reported field from its own energy
+   // reduction.  Perturb one moment component and compare the central
+   // difference against the field from the unperturbed GPU evaluation.
+   const double derivative_step = fp64_storage ? 1.0e-5 : 2.0e-2;
+   auto plus_moments = moments;
+   auto minus_moments = moments;
+   plus_moments[0] += derivative_step;
+   minus_moments[0] -= derivative_step;
+   const auto plus = evaluateOperator(grid, 1, 1, axial.H, kernel, plus_moments);
+   const auto minus = evaluateOperator(grid, 1, 1, axial.H, kernel, minus_moments);
+   const double derivative = (plus.energies[0] - minus.energies[0]) / (2.0 * derivative_step);
+   const double derivative_error = std::abs(derivative + baseline.fields[0]);
+   const double derivative_scale = std::max({std::abs(derivative), std::abs(baseline.fields[0]), 1.0e-30});
+   if(derivative_error > (fp64_storage ? 2.0e-8 : 5.0e-5) * derivative_scale)
+      throw std::runtime_error("GPU Ewald energy finite difference disagrees with its field");
    if(translation_error > tolerance || sign_error > tolerance || zero_error > tolerance || changed_energy_error > tolerance)
       throw std::runtime_error("GPU translation/sign/zero/changed-moment property failed");
 
@@ -777,8 +803,9 @@ void runAlphaAndPropertySuite() {
          isolation_error = std::max(isolation_error, std::abs(m4_baseline.fields[index] - m4_changed.fields[index]));
    }
    if(isolation_error > tolerance) throw std::runtime_error("GPU M=4 ensemble isolation failed");
-   std::printf("gpu-properties translation=%.17g sign=%.17g zero=%.17g changed_energy=%.17g ensemble_isolation=%.17g\n",
-               translation_error, sign_error, zero_error, changed_energy_error, isolation_error);
+   std::printf("gpu-properties translation=%.17g sign=%.17g zero=%.17g changed_energy=%.17g ensemble_isolation=%.17g ewald_derivative_relative=%.17g\n",
+               translation_error, sign_error, zero_error, changed_energy_error, isolation_error,
+               derivative_error / derivative_scale);
 }
 
 void runProductionSliceSuite() {
@@ -946,6 +973,14 @@ void runProductionSliceSuite() {
 } // namespace
 
 int main() {
+#if defined(CUDA_V) || defined(HIP_V)
+   int device_count = 0;
+   const auto device_status = TEST_GPU_GET_DEVICE_COUNT(&device_count);
+   if(device_status != TEST_GPU_SUCCESS || device_count == 0) {
+      std::puts("SKIP GPU dipole FFT convolution: no backend device is available");
+      return 77;
+   }
+#endif
    try {
       runReciprocalHelperRegression();
       runDeltaSuite();

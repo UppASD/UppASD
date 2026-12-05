@@ -7,6 +7,8 @@
 !-------------------------------------------------------------------------------
 module energyminima
    use Parameters
+   use InputData, only: ham_inp
+   use macrocells, only: refresh_macro_mom_if_needed
    use HamiltonianActions
    use VPO
    use Constants
@@ -73,7 +75,7 @@ contains
       integer, dimension(Natom), intent(in) :: cell_index    !< Macrocell index for each atom
       integer, dimension(Num_macro), intent(in) :: macro_nlistsize !< Number of atoms per macrocell
       real(dblprec), dimension(Natom,Mensemble), intent(in) :: mmom     !< Current magnetic moment
-      real(dblprec), dimension(3,Num_macro,Mensemble), intent(in) :: emomM_macro !< The full vector of the macrocell magnetic moment
+      real(dblprec), dimension(3,Num_macro,Mensemble), intent(inout) :: emomM_macro !< The full vector of the macrocell magnetic moment
       real(dblprec), dimension(3,Natom,Mensemble), intent(in) :: external_field !< External magnetic field
 
       ! .. In/out variables
@@ -104,6 +106,7 @@ contains
       ! Pre calculation of the field and energy
       !-------------------------------------------------------------------------
       ! Calculation of the effective field
+      call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
       call effective_field(Natom,Mensemble,1,nHam,emomM,mmom,    &
          external_field,time_external_field,beff,beff1,beff2,energy,Num_macro,cell_index,emomM_macro, &
          macro_nlistsize,NA,N1,N2,N3)
@@ -174,6 +177,7 @@ contains
          end do
 
          ! Calculation of the effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,nHam,emomM,mmom, &
             external_field,time_external_field,beff,beff1,beff2,energy,Num_macro,      &
             cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)

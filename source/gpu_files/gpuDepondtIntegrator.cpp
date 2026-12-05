@@ -11,6 +11,7 @@
 #include "gpuParallelizationHelper.hpp"
 
 #include "gpu_wrappers.h"
+#include <ctime>
 using ParallelizationHelper = GpuParallelizationHelper;
 
 // Versine, 1 - cos(angle), evaluated as 2*sin(angle/2)^2.  The direct form
@@ -250,7 +251,7 @@ std::size_t GpuDepondtIntegrator::estimateBytes(const SimulationParameters& SimP
 }
 
 // Initiator
-bool GpuDepondtIntegrator::initiate(const SimulationParameters SimParam) {
+bool GpuDepondtIntegrator::initiate(const SimulationParameters SimParam, std::uint64_t phaseSeedOffset) {
    // Assert that we're not already initialized
    release();
 
@@ -258,8 +259,16 @@ bool GpuDepondtIntegrator::initiate(const SimulationParameters SimParam) {
    stt = SimParam.stt;
    timestep = SimParam.delta_t;
 
+   // Use independent streams for the initial and measurement phases.  A zero
+   // input seed keeps the historical time-based fallback, but the phase salt
+   // also prevents both phases from replaying the same stream within one second.
+   const std::uint64_t baseSeed = SimParam.randomSeed != 0
+      ? SimParam.randomSeed : static_cast<std::uint64_t>(std::time(nullptr));
+   std::uint64_t phaseSeed = baseSeed + phaseSeedOffset;
+   if(phaseSeed == 0) phaseSeed = 1;
+
    // Initiate thermfield
-   if(!thermfield.initiate(SimParam.N, SimParam.M, SimParam.rngType, SimParam.randomSeed)) {
+   if(!thermfield.initiate(SimParam.N, SimParam.M, SimParam.rngType, phaseSeed)) {
       release();
       return false;
    }
@@ -284,7 +293,6 @@ bool GpuDepondtIntegrator::initiateConstants(const SimulationParameters SimParam
    k_bolt = SimParam.k_bolt;
    mub = SimParam.mub;
    damping = SimParam.damping;
-   dp_factor = (2.0 * damping * k_bolt) / (gamma * mub * (1 + damping * damping));
 
    // Initiate thermfield constants
    if(!thermfield.initiateConstants(temperature, timestep, gamma, k_bolt, mub, damping)) {
@@ -299,7 +307,6 @@ void GpuDepondtIntegrator::resetConstants(const Tensor<real, 1> temperature, rea
    // Update per-phase constants before resetting thermfield state.
    timestep = phaseTimestep;
    damping = phaseDamping;
-   dp_factor = (2.0 * damping * k_bolt) / (gamma * mub * (1 + damping * damping));
    thermfield.resetConstants(temperature, timestep, gamma, k_bolt, mub, damping); 
 }
 

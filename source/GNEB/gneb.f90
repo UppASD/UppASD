@@ -10,6 +10,7 @@
 !-------------------------------------------------------------------------------
 module GNEB
    use Parameters
+   use macrocells, only: refresh_macro_mom_if_needed
    use HamiltonianActions
    use VPO
    use Energy, only: ene, calc_energy,allocate_energies
@@ -95,7 +96,7 @@ contains
       integer, dimension(Natom), intent(in) :: cell_index    !< Macrocell index for each atom
       integer, dimension(Num_macro), intent(in) :: macro_nlistsize !< Number of atoms per macrocell
       real(dblprec), dimension(Natom,nim), intent(in) :: mmom     !< Magnitude of magnetic moments
-      real(dblprec), dimension(3,Num_macro,nim), intent(in) :: emomM_macro    !< The full vector of the macrocell magnetic moment
+      real(dblprec), dimension(3,Num_macro,nim), intent(inout) :: emomM_macro    !< The full vector of the macrocell magnetic moment
       real(dblprec), dimension(3,Natom,nim), intent(in)     :: external_field !< External magnetic field
       ! .. In/out variables
       real(dblprec), intent(inout) :: tenergy !< Total energy
@@ -130,6 +131,7 @@ contains
       !------------------------------------------------------------------------------
       print*,'! Calculation of the effective field'
       call timing(0,'Hamiltonian   ','ON')
+      call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
       call effective_field(Natom,nim,1,Natom,emomM,mmom,external_field,&
          time_external_field,beff, beff1, beff2,tenergy,Num_macro,cell_index,            &
          emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -307,6 +309,7 @@ contains
 
          call timing(0,'Hamiltonian   ','ON')
          ! Calculation of the effective field
+         call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
          call effective_field(Natom,nim,1,Natom,emomM,mmom,external_field, &
             time_external_field,beff, beff1, beff2, tenergy,Num_macro,cell_index,             &
             emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -535,7 +538,7 @@ contains
       integer, dimension(Natom), intent(in) :: cell_index    !< Macrocell index for each atom
       integer, dimension(Num_macro), intent(in) :: macro_nlistsize !< Number of atoms per macrocell
       real(dblprec), dimension(Natom,nim), intent(in) :: mmom     !< Magnitude of magnetic moments
-      real(dblprec), dimension(3,Num_macro,nim), intent(in) :: emomM_macro    !< The full vector of the macrocell magnetic moment
+      real(dblprec), dimension(3,Num_macro,nim), intent(inout) :: emomM_macro    !< The full vector of the macrocell magnetic moment
       real(dblprec), dimension(3,Natom,nim), intent(in)     :: external_field !< External magnetic field
       ! .. In/out variables
       real(dblprec), intent(inout) :: tenergy !< Total energy
@@ -570,6 +573,7 @@ contains
       !------------------------------------------------------------------------------
       ! Calculation of the effective field
       call timing(0,'Hamiltonian   ','ON')
+      call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
       call effective_field(Natom,nim,1,Natom,emomM,mmom,external_field,&
          time_external_field,beff,beff1,beff2,tenergy,Num_macro,cell_index,emomM_macro, &
          macro_nlistsize,NA,N1,N2,N3)
@@ -773,6 +777,7 @@ contains
 
          ! Calculation of the effective field
          call timing(0,'Hamiltonian   ','ON')
+         call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
          call effective_field(Natom,nim,1,Natom,emomM,mmom,external_field,&
             time_external_field,beff, beff1, beff2,  tenergy,Num_macro,cell_index,            &
             emomM_macro,macro_nlistsize,NA,N1,N2,N3)

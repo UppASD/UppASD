@@ -30,7 +30,7 @@ contains
    !> Niklas Fejes
    !-----------------------------------------------------------------------------
    subroutine do_measurements(mstep,do_avrg,do_tottraj,avrg_step,ntraj,tottraj_step,&
-      traj_step,do_cumu,cumu_step,logsamp,do_copy,do_gpu_measurements)
+      traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
       !
       implicit none
       !
@@ -43,6 +43,8 @@ contains
       integer, intent(in), dimension(ntraj) :: traj_step !< Interval for sampling individual trajectories
       character(len=1), intent(in) :: do_cumu            !< Measure Binder cumulant, susceptibility, and specific heat(Y/N)
       integer, intent(in)          :: cumu_step          !< Interval for sampling Binder cumulant
+      character(len=1), intent(in) :: skyno               !< GPU skyrmion-number method
+      integer, intent(in)          :: skyno_step          !< Interval for sampling skyrmion number
       character(len=1)             :: logsamp            !< Sample measurements logarithmically (Y/N)
       integer, intent(out)         :: do_copy            !< Flag if moment must be copied
       character(len=1),intent(in)  :: do_gpu_measurements  !< Measurements (Y/N) with CUDA
@@ -90,6 +92,15 @@ contains
             return
          end if
       end if
+
+      ! GPU skyrmion number is sampled outside the Fortran measurement routine,
+      ! but needs the same state-copy trigger as other GPU observables.
+      if (skyno=='Y' .or. skyno=='T') then
+         if (mod(sstep-1,skyno_step)==0) then
+            do_copy = 1
+            return
+         endif
+      endif
 
       ! If not returned yet, don't copy
       do_copy = 0

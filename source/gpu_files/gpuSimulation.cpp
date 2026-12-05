@@ -16,9 +16,12 @@
 #include "gpuLatticeConvolutionHamiltonian.hpp"
 #include "gpuDipoleConvolution.hpp"
 #include "gpuHamiltonianCalculations.hpp"
+#include "gpuTestHooks.hpp"
 #include "measurement/gpuMeasurement.hpp"
+#include "measurement/measurementFactory.hpp"
 #include "correlations/gpuCorrelations.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -44,6 +47,10 @@ GpuSimulation::~GpuSimulation() {
 }
 
 void GpuSimulation::initiateConstants() {
+    // Fail before allocating or copying device state if the active Hamiltonian
+    // contains terms that the GPU field and energy kernels do not implement.
+    fortran_validate_gpu_hamiltonian();
+
    //printf("HERE - 0\n");
 
     // Read the Fortran input once per GPU-simulation initialization.  The
@@ -98,14 +105,18 @@ void GpuSimulation::initiateConstants() {
     SimParam.gpu_dipole_tol = FortranData::gpu_dipole_tol ?
        static_cast<double>(*FortranData::gpu_dipole_tol) : 1.0e-10;
     SimParam.ipmcnphase = *FortranData::ipmcnphase;
-    SimParam.ipnphase = *FortranData::ipnphase;
-    if(SimParam.ipnphase == 0) SimParam.ipnphase = 1;
+    SimParam.ipnphase = FortranData::ipnphase ? *FortranData::ipnphase : 0;
     if(SimParam.ipmcnphase == 0) SimParam.ipmcnphase = 1;
     SimParam.mcnstep = *FortranData::mcnstep;
    // printf("cpp = %i, fortr = %i",  SimParam.ipnphase , *FortranData::ipnphase );
     // Constants 
     SimParam.stt = *FortranData::stt;
-    SimParam.rstep = *FortranData::rstep;
+    // rstep is a signed Fortran integer, although the legacy bridge stores its
+    // address as unsigned. Read its representation as signed before widening.
+    std::int32_t signedRstep = 0;
+    if (FortranData::rstep)
+        std::memcpy(&signedRstep, FortranData::rstep, sizeof(signedRstep));
+    SimParam.rstep = (signedRstep < 0) ? 0u : static_cast<std::size_t>(signedRstep);
     SimParam.nstep = *FortranData::nstep;
 
     SimParam.delta_t = *FortranData::delta_t;
@@ -251,10 +262,12 @@ void GpuSimulation::initiate_fortran_cpu_matrices() {
     cpuLattice.temperature.set(FortranData::temperature, N);
     cpuLattice.ipTemp.set(FortranData::ipTemp, ipmcnphase);
     cpuLattice.ipmcnstep.set(FortranData::ipmcnstep, ipmcnphase);
-    cpuLattice.ipTemp_array.set(FortranData::ipTemp_array, N, ipnphase);
-    cpuLattice.ipnstep.set(FortranData::ipnstep, ipnphase);
-    cpuLattice.ipdelta_t.set(FortranData::ipdelta_t, ipnphase);
-    cpuLattice.iplambda1.set(FortranData::iplambda1, ipnphase);
+    if (ipnphase > 0) {
+        cpuLattice.ipTemp_array.set(FortranData::ipTemp_array, N, ipnphase);
+        cpuLattice.ipnstep.set(FortranData::ipnstep, ipnphase);
+        cpuLattice.ipdelta_t.set(FortranData::ipdelta_t, ipnphase);
+        cpuLattice.iplambda1.set(FortranData::iplambda1, ipnphase);
+    }
     if(Flags.do_gpu_correlations){
         cpuCorrelations.r_mid.set(FortranData::r_mid, static_cast <long int>(3));
         cpuCorrelations.q.set(FortranData::q, static_cast <long int>(3), nq);
@@ -375,6 +388,39 @@ std::size_t hamiltonianBytes(const Flag& F, const SimulationParameters& P) {
    return b;
 }
 
+std::size_t convolutionSparseInputsBytes(const Flag& F, const SimulationParameters& P) {
+   const std::size_t N = P.N, NH = P.NH, mnn = P.mnn, mnndm = P.mnndm;
+   std::size_t b = F.do_jtensor ? NH * 3 * 3 * mnn * sizeof(real) : NH * mnn * sizeof(real);
+   b += N * mnn * sizeof(unsigned int); // nlist
+   b += NH * sizeof(unsigned int);      // nlistsize
+   if(!F.do_jtensor && F.do_dm) {
+      b += 3 * mnndm * NH * sizeof(real); // dmvect
+      b += mnndm * N * sizeof(unsigned int); // dmlist
+      b += NH * sizeof(unsigned int); // dmlistsize
+   }
+   return b;
+}
+
+void printConvolutionSparseInputs(const Flag& F, const SimulationParameters& P, bool is_mc) {
+   if(is_mc) return;
+   const std::size_t N = P.N, NH = P.NH, mnn = P.mnn, mnndm = P.mnndm;
+   const auto print = [](const char* name, std::size_t bytes) {
+      std::printf("Gpu:   sparse input %-34s %zu B\n", name, bytes);
+   };
+   print("nlist", N * mnn * sizeof(unsigned int));
+   print("nlistsize", NH * sizeof(unsigned int));
+   if(F.do_jtensor) {
+      print("j_tensor", NH * 9 * mnn * sizeof(real));
+   } else {
+      print("ncoup", NH * mnn * sizeof(real));
+      if(F.do_dm) {
+         print("dmvect", 3 * mnndm * NH * sizeof(real));
+         print("dmlist", mnndm * N * sizeof(unsigned int));
+         print("dmlistsize", NH * sizeof(unsigned int));
+      }
+   }
+}
+
 std::size_t latticeBytes(const Flag& F, const SimulationParameters& P, bool is_mc) {
    const std::size_t nm3 = 3 * P.N * P.M, nm = P.N * P.M;
    std::size_t b = 5 * nm3 * sizeof(real);                   // beff,b2eff,emomM,emom,emom2
@@ -467,6 +513,7 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       {"Depondt integrator + thermfield",        GpuDepondtIntegrator::estimateBytes(P)},
       {"Energy buffers",                         energiesBytes(F, P)},
       {"GPU measurement phase",                  GpuMeasurement::estimateBytes(P.N, P.M)},
+      {"GPU thermal snapshot staging",            MeasurementFactory::thermalSnapshotStagingBytes(P.N, P.M, is_mc)},
       {"FFT convolution",                        willUseConvolution(P) ? GpuLatticeConvolutionHamiltonian::estimateBytes(P) : static_cast<std::size_t>(0)},
       {"CV6 dipole FFT, macro moments + staging", cv6DipoleBytes(P)},
       {"Correlations",                           (FortranData::do_gpu_correlations && *FortranData::do_gpu_correlations == 'Y') ? GpuCorrelations::estimateBytes(F, P) : static_cast<std::size_t>(0)},
@@ -478,10 +525,39 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       }
       total += l.bytes;
    }
-   if(FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) {
+   if(gpuTestHooks().memSnapshot ||
+      (FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) ||
+      willUseConvolution(P)) {
       std::printf("Gpu: planned device tensor inventory (full-run preflight scope):\n");
       for(const auto& line : lines)
          std::printf("Gpu:   %-40s %zu B\n", line.name, line.bytes);
+      if(willUseConvolution(P)) {
+         const std::size_t cells = P.N1 * P.N2 * P.N3;
+         const std::size_t spectral = (P.N1 / 2 + 1) * P.N2 * P.N3;
+         const std::size_t fieldBatches = 3 * P.NA * P.M;
+         const std::size_t kernelBatches = 9 * P.NA * P.NA;
+         const auto printAllocation = [](const char* name, std::size_t bytes) {
+            std::printf("Gpu:   convolution tensor %-28s %zu B\n", name, bytes);
+         };
+         printAllocation("field_real", cells * fieldBatches * sizeof(real));
+         printAllocation("spin_fft", spectral * fieldBatches * sizeof(GpuFftComplex));
+         printAllocation("field_fft", spectral * fieldBatches * sizeof(GpuFftComplex));
+         printAllocation("kernel_fft", spectral * kernelBatches * sizeof(GpuFftComplex));
+         printAllocation("kernel_real (setup only)", cells * kernelBatches * sizeof(real));
+         printAllocation("geometry + interaction_rij",
+                         (9 + 3 * P.NA + 3 * P.NA * P.mnn) * sizeof(real));
+         const std::size_t staging = GpuLatticeConvolutionHamiltonian::estimateBytes(P) -
+                                     GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P);
+         const std::size_t sparse = is_mc ? 0 : convolutionSparseInputsBytes(F, P);
+         printConvolutionSparseInputs(F, P, is_mc);
+         std::printf("Gpu:   %-40s %zu B\n", "FFT convolution steady-state",
+                     GpuLatticeConvolutionHamiltonian::estimateSteadyBytes(P));
+         std::printf("Gpu:   %-40s %zu B\n", "releasable convolution staging", staging);
+         std::printf("Gpu:   %-40s %zu B\n", "releasable SD sparse pair inputs", sparse);
+         const std::size_t saved = staging + sparse;
+         std::printf("Gpu:   %-40s %zu B\n", "projected steady-state total",
+                     total >= saved ? total - saved : 0);
+      }
       std::printf("Gpu:   %-40s %zu B\n", "TOTAL", total);
    }
 
@@ -492,17 +568,13 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
    // prove that the rejection happens before the normal allocation phase.
    // It is intentionally opt-in and has no effect on normal evaluations.
    bool effectiveHaveInfo = haveInfo;
-   if(const char* testFree = std::getenv("UPPASD_GPU_TEST_FREE_BYTES")) {
-      char* end = nullptr;
-      const unsigned long long parsed = std::strtoull(testFree, &end, 10);
-      if(end != testFree && *end == '\0' && parsed > 0) {
-         freeB = static_cast<std::size_t>(parsed);
+   const auto& testHooks = gpuTestHooks();
+   if(testHooks.hasFreeBytes) {
+         freeB = static_cast<std::size_t>(testHooks.freeBytes);
          totalB = std::max(totalB, freeB);
          effectiveHaveInfo = true;
-      }
    }
-   const char* skip = std::getenv("UPPASD_GPU_SKIP_BUDGET");
-   const bool bypass = (skip != nullptr && skip[0] != '\0');
+   const bool bypass = testHooks.skipBudget;
    const bool overBudget = effectiveHaveInfo && (static_cast<double>(total) > 0.90 * static_cast<double>(freeB));
 
    if(overBudget && !bypass) {
@@ -549,6 +621,7 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
 } // namespace
 
 bool GpuSimulation::initiateMatrices(int is_mc) {
+    initializeGpuTestHooks();
    runIsMC = (is_mc != 0);
    if(runIsMC && FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) {
       throw std::runtime_error("GPU EWALD3D_FFT is not available with GPU Monte Carlo");
@@ -762,8 +835,8 @@ void GpuSimulation::release() {
     gpuHamiltonian.neighbourListsPrepared = false;
     gpuHamiltonian.aHam.Free();
          
-    gpuHamiltonian.nlist.Free();  
-    gpuHamiltonian.nlistsize.Free(); 
+    if(!gpuHamiltonian.nlist.empty()) gpuHamiltonian.nlist.Free();
+    if(!gpuHamiltonian.nlistsize.empty()) gpuHamiltonian.nlistsize.Free();
 
     gpuEnergies.energyM.Free();
     //gpuEnergies.totalM.Free();
@@ -774,15 +847,15 @@ void GpuSimulation::release() {
     //gpuEnergies.aniM.Free();
 
     if(Flags.do_jtensor != 0) {
-        gpuHamiltonian.j_tensor.Free();
+        if(!gpuHamiltonian.j_tensor.empty()) gpuHamiltonian.j_tensor.Free();
     }
     else {
-        gpuHamiltonian.ncoup.Free();
+        if(!gpuHamiltonian.ncoup.empty()) gpuHamiltonian.ncoup.Free();
 
         if(Flags.do_dm != 0) { 
-            gpuHamiltonian.dmvect.Free();  
-            gpuHamiltonian.dmlist.Free();     
-            gpuHamiltonian.dmlistsize.Free();
+            if(!gpuHamiltonian.dmvect.empty()) gpuHamiltonian.dmvect.Free();
+            if(!gpuHamiltonian.dmlist.empty()) gpuHamiltonian.dmlist.Free();
+            if(!gpuHamiltonian.dmlistsize.empty()) gpuHamiltonian.dmlistsize.Free();
 
         }
     }

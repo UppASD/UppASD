@@ -568,6 +568,7 @@ contains
             endif
 
             ! Apply Hamiltonian to obtain effective field
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
                external_field,time_external_field,beff,beff1,beff2,totenergy,           &
                Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -652,6 +653,7 @@ contains
                endif
 
                ! Apply Hamiltonian to obtain effective field
+               call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
                call effective_field(Natom,Mensemble,1,Natom, &
                   emomM,mmom,external_field,time_external_field,beff,beff1,beff2,   &
                   totenergy,Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1, &
@@ -924,6 +926,7 @@ contains
          call init_3tm_cv(1)
          call unify_3tm_params(C1,C2,C3,alat,NA)
          if (do_3tm=='E') then
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
                external_field,time_external_field,beff,beff1,beff2,totenergy,Num_macro,   &
                cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -990,6 +993,7 @@ contains
          endif
 
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
             external_field,time_external_field,beff,beff1,beff2,totenergy,Num_macro,   &
             cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -1183,6 +1187,7 @@ contains
             endif
 
             ! Apply Hamiltonian to obtain effective field
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
                external_field,time_external_field,beff,beff1,beff2,totenergy,Num_macro,&
                cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -1586,6 +1591,7 @@ contains
             call calculate_spintorques(Natom, Mensemble,lambda1_array,emom,mmom)
          end if
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
             external_field,time_external_field,beff,beff1,beff2,denergy,Num_macro,     &
             cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)
@@ -1751,6 +1757,7 @@ contains
             if (converged .or. interrupt) exit
             !if (converged) exit
 
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,emomM,mmom, &
                external_field,time_external_field,beff,beff1,beff2,denergy,Num_macro,  &
                cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3)

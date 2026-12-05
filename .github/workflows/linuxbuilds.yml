@@ -6,7 +6,6 @@ jobs:
   build_wheels:
     name: Build binary for ${{matrix.sys}}.${{matrix.arch}}
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     strategy:
       matrix:
         include:
@@ -15,6 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libopenblas-dev liblapack-dev libfftw3-dev
+
       - name: Build binaries
         run: |
              cmake -S . -B build 
@@ -22,9 +26,9 @@ jobs:
              mkdir ./dist
              uname -a
              echo ${{runner.name}}
-             cp ./bin/sd.* ./dist/uppasd.${{matrix.sys}}.${{matrix.arch}}
+             cp ./build/bin/sd.* ./dist/uppasd.${{matrix.sys}}.${{matrix.arch}}
 
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
           name: uppasd.${{matrix.sys}}.${{matrix.arch}}
           path: ./dist/

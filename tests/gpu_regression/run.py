@@ -72,6 +72,22 @@ def set_input_value(text: str, key: str, value: str, before_key: str | None = No
 def prepare_run(case: dict, defaults: dict, gpu: bool, destination: Path) -> None:
     fixture = ROOT / case["fixture"]
     shutil.copytree(fixture, destination)
+    for relative_path, contents in case.get("file_overrides", {}).items():
+        (destination / relative_path).write_text(contents)
+    restart_moments = case.get("restart_moments")
+    if restart_moments is not None:
+        restart_moments = restart_moments * int(case.get("restart_repeat", 1))
+    if restart_moments is not None:
+        rows = ["# restart data", "# file type R", "# mode S",
+                f"# atoms {len(restart_moments)}", "# ensembles 1", "# columns",
+                "# iter ens atom magnitude mx my mz"]
+        for atom, vector in enumerate(restart_moments, start=1):
+            norm = math.sqrt(sum(float(component) ** 2 for component in vector))
+            if norm == 0.0:
+                raise ValueError(f"{case['name']}: restart moment {atom} is zero")
+            direction = [float(component) / norm for component in vector]
+            rows.append("0 1 {} 1 {:.17g} {:.17g} {:.17g}".format(atom, *direction))
+        (destination / "startmom").write_text("\n".join(rows) + "\n")
     # Fixtures may contain checked-in outputs.  Remove comparison targets so a
     # successful run cannot be validated against stale data it failed to write.
     for pattern in ("restart.*.out", "totenergy.*.out"):
@@ -82,6 +98,8 @@ def prepare_run(case: dict, defaults: dict, gpu: bool, destination: Path) -> Non
         raise FileNotFoundError(f"{case['name']}: fixture has no {INPUT_NAME}: {fixture}")
     text = input_path.read_text()
     overrides = dict(case.get("overrides", {}))
+    if restart_moments is not None:
+        overrides.update({"Initmag": "4", "restartfile": "./startmom"})
     # Most cases use Fortran-side measurement on both runs for a pure
     # trajectory comparison.  GPU-specific overrides add coverage for device
     # measurement/output without changing the CPU reference configuration.
@@ -186,6 +204,9 @@ def single_file(directory: Path, pattern: str, label: str) -> Path:
 def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) -> list[Difference]:
     rtol = float(case.get("rtol", defaults.get("rtol", 1e-10)))
     atol = float(case.get("atol", defaults.get("atol", 1e-12)))
+    single_precision = os.environ.get("UPPASD_PRECISION", "DOUBLE").upper() == "SINGLE"
+    if single_precision:
+        rtol = max(rtol, 2e-7)
     comparisons = case.get("compare", defaults.get("compare", ["restart", "energy"]))
     result: list[Difference] = []
     if "restart" in comparisons:
@@ -211,19 +232,54 @@ def compare_outputs(case: dict, defaults: dict, cpu_dir: Path, gpu_dir: Path) ->
                 raise AssertionError(
                     f"{case['name']}: energy row-count mismatch at iteration {iteration}: "
                     f"CPU={len(cpu_rows[iteration])}, GPU={len(gpu_rows[iteration])}")
-        cpu = [
-            value
-            for iteration in iterations
-            for row in cpu_rows[iteration]
-            for value in row
-        ]
-        gpu = [
-            value
-            for iteration in iterations
-            for row in gpu_rows[iteration]
-            for value in row
-        ]
-        result.append(compare_values("energy", cpu, gpu, rtol, atol))
+        energy_labels = {"Tot": 0, "Exc": 1, "Ani": 2, "DM": 3, "PD": 4,
+                         "BiqDM": 5, "BQ": 6, "Dip": 7, "Zeeman": 8,
+                         "LSF": 9, "Chir": 10, "Ring": 11, "SA": 12}
+        sum_groups = case.get("energy_sum_groups", [])
+        grouped_indices = [{energy_labels[name] for name in group} for group in sum_groups]
+        omitted_indices = {index for group in grouped_indices for index in group}
+
+        def compared_row(row: list[float]) -> list[float]:
+            grouped = {min(group): sum(row[index] for index in group) for group in grouped_indices}
+            return [grouped[index] if index in grouped else row[index]
+                    for index in range(len(row))
+                    if index not in omitted_indices or index in grouped]
+
+        labels_by_index = {value: key for key, value in energy_labels.items()}
+        compared_labels = []
+        for index in range(len(cpu_rows[iterations[0]][0])):
+            if index in omitted_indices and not any(index == min(group) for group in grouped_indices):
+                continue
+            names = next(("+".join(labels_by_index for labels_by_index in group)
+                          for group in sum_groups
+                          if energy_labels[group[0]] == index), None)
+            compared_labels.append(names or labels_by_index.get(index, str(index)))
+
+        cpu = [value for iteration in iterations for row in cpu_rows[iteration]
+               for value in compared_row(row)]
+        gpu = [value for iteration in iterations for row in gpu_rows[iteration]
+               for value in compared_row(row)]
+        energy_rtol = float(case.get("energy_rtol_single", 2e-7) if single_precision
+                            else case.get("energy_rtol", 1e-8))
+        per_column: dict[int, float] = {}
+        for index, (expected, actual) in enumerate(zip(cpu, gpu)):
+            column = index % len(compared_labels)
+            if expected == 0.0 and actual == 0.0:
+                relative = 0.0
+            elif expected == 0.0:
+                relative = float("inf")
+            else:
+                relative = abs(expected - actual) / abs(expected)
+            per_column[column] = max(per_column.get(column, 0.0), relative)
+            if relative > energy_rtol:
+                raise AssertionError(
+                    f"{case['name']}: energy column {compared_labels[column % len(compared_labels)]}: "
+                    f"CPU={expected:.17e}, GPU={actual:.17e}, rel={relative:.3e}, "
+                    f"tolerance={energy_rtol:.3e}")
+        print(f"{case['name']}: per-column energy max relative errors " + ", ".join(
+            f"{compared_labels[column % len(compared_labels)]}={error:.3e}"
+            for column, error in sorted(per_column.items())))
+        result.append(Difference("energy", 0.0, max(per_column.values(), default=0.0), len(cpu)))
     return result
 
 
@@ -250,6 +306,70 @@ def assert_finite_restart(case: dict, directory: Path) -> Difference:
     if not values or not all(math.isfinite(value) for value in values):
         raise AssertionError(f"{case['name']}: restart output contains non-finite moment data")
     return Difference("finite restart", 0.0, 0.0, len(values))
+
+
+def assert_statistical_energy(case: dict, cpu_dir: Path, gpu_dir: Path) -> Difference:
+    """Compare sampled mean E_tot when CPU and GPU MC use independent RNGs."""
+    specification = case["statistical_energy"]
+    burn_fraction = float(specification.get("burn_fraction", 0.2))
+    minimum_samples = int(specification.get("minimum_samples", 100))
+    autocorrelation_safety_factor = float(specification.get("autocorrelation_safety_factor", 1.0))
+    confidence_sigma = float(specification.get("confidence_sigma", 3.0))
+
+    def samples(directory: Path) -> list[float]:
+        path = single_file(directory, "totenergy.*.out", case["name"])
+        rows = energy_rows_by_iteration(path, case["name"])
+        values = [row[0] for step in sorted(rows) for row in rows[step]]
+        if len(values) < minimum_samples:
+            raise AssertionError(f"{case['name']}: only {len(values)} energy samples in {path}, "
+                                 f"need {minimum_samples}")
+        return values[int(len(values) * burn_fraction):]
+
+    def mean_and_error(values: list[float]) -> tuple[float, float]:
+        """Return the mean and an initial-positive-sequence MC standard error.
+
+        The energy samples are serially correlated. Estimate the integrated
+        autocorrelation time with Geyer's paired initial-positive sequence,
+        then scale the variance of the mean by that time instead of treating
+        each saved energy row as independent.
+        """
+        count = len(values)
+        mean = sum(values) / count
+        centered = [value - mean for value in values]
+        variance = sum(value * value for value in centered) / count
+        if variance == 0.0:
+            return mean, 0.0
+
+        def autocorrelation(lag: int) -> float:
+            covariance = sum(centered[index] * centered[index + lag]
+                             for index in range(count - lag)) / (count - lag)
+            return covariance / variance
+
+        integrated_time = 0.5
+        max_lag = min(count // 2, 1000)
+        for lag in range(1, max_lag, 2):
+            pair_sum = autocorrelation(lag) + autocorrelation(lag + 1)
+            if pair_sum <= 0.0:
+                break
+            integrated_time += pair_sum
+
+        # A 50-pair random-seed study retained 1.30 z-score spread in SINGLE
+        # after this autocorrelation correction. Apply that measured coverage
+        # factor so the existing 3-sigma decision keeps its intended coverage.
+        error = autocorrelation_safety_factor * math.sqrt(2.0 * integrated_time * variance / count)
+        return mean, error
+
+    cpu_values, gpu_values = samples(cpu_dir), samples(gpu_dir)
+    cpu_mean, cpu_error = mean_and_error(cpu_values)
+    gpu_mean, gpu_error = mean_and_error(gpu_values)
+    difference = abs(cpu_mean - gpu_mean)
+    uncertainty = confidence_sigma * math.hypot(cpu_error, gpu_error)
+    if difference > uncertainty:
+        raise AssertionError(f"{case['name']}: CPU/GPU mean E_tot differs by {difference:.6g} mRy "
+                             f"(CPU={cpu_mean:.6g} +/- {cpu_error:.3g}, "
+                             f"GPU={gpu_mean:.6g} +/- {gpu_error:.3g}, "
+                             f"{confidence_sigma:g} sigma limit={uncertainty:.6g})")
+    return Difference("statistical mean E_tot (mRy)", difference, 0.0, min(len(cpu_values), len(gpu_values)))
 
 
 def main() -> int:
@@ -280,11 +400,17 @@ def main() -> int:
                 prepare_run(case, defaults, True, gpu_dir)
                 run(binary, cpu_dir)
                 run(binary, gpu_dir)
+                required_log_text = case.get("gpu_log_contains")
+                if required_log_text and required_log_text not in (gpu_dir / "run.log").read_text():
+                    raise AssertionError(f"{case['name']}: GPU run did not activate required path "
+                                         f"{required_log_text!r}")
                 diffs = compare_outputs(case, defaults, cpu_dir, gpu_dir)
                 if "minimum_abs_mz" in case:
                     diffs.extend((assert_easy_axis(case, cpu_dir), assert_easy_axis(case, gpu_dir)))
                 if case.get("restart_finite"):
                     diffs.extend((assert_finite_restart(case, cpu_dir), assert_finite_restart(case, gpu_dir)))
+                if case.get("statistical_energy"):
+                    diffs.append(assert_statistical_energy(case, cpu_dir, gpu_dir))
                 summary = "; ".join(f"{d.label}: n={d.count}, abs={d.max_abs:.2e}, rel={d.max_rel:.2e}" for d in diffs)
                 print(f"PASS {case['name']}: {summary}")
             except Exception as error:  # Keep running so a GPU session gets a complete table.

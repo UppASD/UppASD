@@ -84,6 +84,37 @@ def only_abs(outfilevalue, expectedvalue, relativeprecision=1E-3,
     return abs(ov - ev) <= abs(absprec)
 
 
+def precision_aware(outfilevalue, expectedvalue, single_precision_abs=1e-6,
+                    double_precision_abs=1e-8):
+    """Use a build-precision-specific absolute tolerance for GPU goldens."""
+    def levalfilter(value):
+        return value if isinstance(value, (int, float)) else literal_eval(value)
+
+    ov, ev = map(levalfilter, (outfilevalue, expectedvalue))
+    if os.environ.get('UPPASD_PRECISION', 'DOUBLE').upper() == 'SINGLE':
+        tolerance = levalfilter(single_precision_abs)
+    else:
+        tolerance = levalfilter(double_precision_abs)
+    return abs(ov - ev) <= abs(tolerance)
+
+
+def precision_relative(outfilevalue, expectedvalue, scale=None,
+                       single_precision_relative=5e-4,
+                       double_precision_relative=2e-8):
+    """Compare a value relative to its own scale or an explicitly supplied scale."""
+    def levalfilter(value):
+        return value if isinstance(value, (int, float)) else literal_eval(value)
+
+    ov, ev = map(levalfilter, (outfilevalue, expectedvalue))
+    denominator = abs(ev if scale is None else levalfilter(scale))
+    tolerance = levalfilter(single_precision_relative
+                            if os.environ.get('UPPASD_PRECISION', 'DOUBLE').upper() == 'SINGLE'
+                            else double_precision_relative)
+    if denominator == 0:
+        return ov == ev
+    return abs(ov - ev) <= tolerance * denominator
+
+
 def compare(outfilevalue, expectedvalue, comparison_func=similar, **kwargs):
     """
     compare is essentially a wrapper for comparison_func to keep naming
@@ -196,18 +227,32 @@ def execcase(case, externallabel=None, reallyrun=True):
         # may wish to add args here for some cases
         runcmd = (path_to_executable)
         out, err, returncode = runexternal(runcmd, wd)
+        run_text = out + "\n" + err
+        queue_failures = [message for message in (
+            "MeasurementQueue::push() called after finish()",
+            "MeasurementQueue::finish() not called!",
+            "MeasurementQueue::finish() called multiple times!",
+        ) if message in run_text]
+        execution_error = None
         if err:
             print("Something fishy")
             for message in ("===== Error(s) occurred: =====", err.split("\n"), "-"*25):
                 pprint(message)
         if returncode:
             print("Command failed with exit status %d" % returncode)
+            execution_error = f"simulation exited with status {returncode}"
+        if queue_failures:
+            execution_error = "; ".join(queue_failures)
+            print("Measurement queue error: " + execution_error)
 
     ccoms = case['comparisons']
 
     for ccom in ccoms:
         for test in ccom['testlist']:
-            if os.path.isfile(ccom['outfile']):
+            if execution_error:
+                test['cmpoutcome'], test['extracted'] = [False], "EXECUTION_ERROR"
+                test['execution_error'] = execution_error
+            elif os.path.isfile(ccom['outfile']):
                 test['cmpoutcome'], test['extracted'] = extractandcompare(
                     test,
                     ccom['outfile'],
@@ -291,6 +336,8 @@ def presentresults(case):
                 if(test.get('extracted') == 'NO_SUCH_FILE_ERROR'):
                     printfun("    Working directory: %s, Output file: %s does not exist." % (
                         case.get('workingdir'), ccom.get('outfile')))
+                elif test.get('extracted') == 'EXECUTION_ERROR':
+                    printfun("    Simulation failed: %s" % test.get('execution_error'))
                 else:
                     printfun("    (Working directory: %s, Output file: %s )" % (
                         case.get('workingdir'), ccom.get('outfile')))

@@ -111,7 +111,8 @@ public:
    ~GpuHamiltonianCalculations();
 
    // Initiate
-   bool initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian);
+   bool initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian,
+                 bool is_mc = false);
 
    // Initiated
    bool isInitiated() {
@@ -119,5 +120,5 @@ public:
    }
    // Calculate "heisge"
    void heisge(deviceLattice& gpuLattice, deviceEnergies& gpuEnergies, bool measure,
-               bool includeAnisotropy = true);
+               bool includeAnisotropy = true, bool forceSparse = false);
 };

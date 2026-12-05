@@ -43,6 +43,7 @@ class CpuRestMeasurement {
    GpuTensor<real, 3> tmp_emom;
    GpuTensor<real, 2> tmp_mmom;
    GpuTensor<real, 3> tmp_beff;
+   GpuTensor<real, 3> tmp_thermalField;
 
 
    // Temporary host storage (pinned memory)
@@ -50,12 +51,15 @@ class CpuRestMeasurement {
    Tensor<real, 3> pinned_emom;
    Tensor<real, 2> pinned_mmom;
    Tensor<real, 3> pinned_beff;
+   Tensor<real, 3> pinned_thermalField;
+   Tensor<real, 3> host_thermalField;
 
    // Vectors to copy
    const GpuTensor<real, 3>& emomM;
    const GpuTensor<real, 3>& emom;
    const GpuTensor<real, 2>& mmom;
    const GpuTensor<real, 3>& beff;
+   const GpuTensor<real, 3>* thermalField;
 
    Tensor<real, 3>& fortran_emomM;
    Tensor<real, 3>& fortran_emom;
@@ -86,12 +90,13 @@ class CpuRestMeasurement {
 public:
    // TODO add flag for fast_copy
    CpuRestMeasurement(const GpuTensor<real, 3>& emomM, const GpuTensor<real, 3>& emom,
-                   const GpuTensor<real, 2>& mmom, const GpuTensor<real, 3>& beff, Tensor<real, 3>& f_emomM, Tensor<real, 3>& f_emom,
+                   const GpuTensor<real, 2>& mmom, const GpuTensor<real, 3>& beff,
+                   const GpuTensor<real, 3>* thermalField, Tensor<real, 3>& f_emomM, Tensor<real, 3>& f_emom,
                    Tensor<real, 2>& f_mmom, Tensor<real, 3>& f_beff, MeasurementQueue& mq, bool fastCopy = DEFAULT_FAST_COPY,
                    bool alwaysCopy = false);
    ~CpuRestMeasurement(); 
 
    // Access methods
    void measure(std::size_t mstep);
-   void flushMeasurements(std::size_t mstep);
+   void flushMeasurements(std::size_t mstep, MeasurementQueue* queueToFinish = nullptr);
 };

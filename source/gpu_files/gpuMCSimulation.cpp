@@ -5,6 +5,7 @@
 #include "gpuMetropolis.hpp"
 #include "gpuMetropolis_bruteforce.hpp"
 #include "gpuParallelizationHelper.hpp"
+#include "gpuTestHooks.hpp"
 #include "gpuSimulation.hpp"
 #include "gpuStructures.hpp"
 #include "fortranData.hpp"
@@ -21,9 +22,17 @@
 
 #include "gpu_wrappers.h"
 #include "gpuCorrelations.hpp"
+#include <cstdlib>
 using ParallelizationHelper = GpuParallelizationHelper;
 
 namespace {
+constexpr unsigned long long MeasurementMcSeedOffset = 0x9E3779B97F4A7C15ULL;
+
+unsigned long long measurementMcSeedOffset() {
+   return gpuTestHooks().disablePhaseSeedOffset
+      ? 0ULL : MeasurementMcSeedOffset;
+}
+
 void requireSupportedMcHamiltonian(unsigned int doAniso,
                                    const Tensor<unsigned int, 1>& taniso,
                                    bool supportsUniaxial) {
@@ -123,9 +132,9 @@ void GpuSimulation::GpuMCSimulation::MCiphase(GpuSimulation& gpuSim) {
    //printf("HERE - 0\n");
 
    // Initiate MC and Hamiltonian
-   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
+   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice, 0ULL);
    //printf("HERE - 1\n");
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -224,9 +233,10 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
    unsigned int num_subL = 0;
 
    // Initiate MC and Hamiltonian
-   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
+   num_subL = gpuMC.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice,
+                             measurementMcSeedOffset());
 
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -308,10 +318,9 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
 
    stopwatch.add("measurement");
 
-   mqueue.finish();
-
-   // Print remaining measurements
-   measurement->flushMeasurements(mcnstep + 1);  // TODO
+   // Finalization drains the copy/work streams, finishes queued Fortran
+   // callbacks, and flushes the selected measurement backend.
+   measurement->finalize(mcnstep + 1);
    correlation->flushCorrelations(gpuSim.cpuCorrelations, mcnstep + 1); 
 
    stopwatch.add("flush measurement");
@@ -353,12 +362,12 @@ void GpuSimulation::GpuMCSimulation::MCiphase_bf(GpuSimulation& gpuSim) {
    // Initiate MC and Hamiltonian
    //num_subL = cudaMC_bf.initiate(gpuSim.SimParam, gpuSim.cpuHamiltonian, gpuSim.cpuLattice);
 
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
 
-   if(!gpuMC_bf.initiate(gpuSim.SimParam)) {
+   if(!gpuMC_bf.initiate(gpuSim.SimParam, 0ULL)) {
       std::fprintf(stderr, "GpuMCSimulation_bf: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -449,12 +458,12 @@ void GpuSimulation::GpuMCSimulation::MCmphase_bf(GpuSimulation& gpuSim) {
 
 
    // Initiate MC and Hamiltonian
-   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {
+   if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian, true)) {
       std::fprintf(stderr, "GpuMCSimulation: Hamiltonian failed to initiate!\n");
       return;
    }
 
-   if(!gpuMC_bf.initiate(gpuSim.SimParam)) {
+   if(!gpuMC_bf.initiate(gpuSim.SimParam, measurementMcSeedOffset())) {
       std::fprintf(stderr, "GpuMCSimulation_bf: Hamiltonian failed to initiate!\n");
       return;
    }
@@ -533,9 +542,9 @@ const auto correlation = CorrelationFactory::create(gpuSim.gpuLattice, gpuSim.cp
 
    stopwatch.add("measurement");
 
-   mqueue.finish();
-   // Print remaining measurements
-   measurement->flushMeasurements(mcnstep + 1);  // TODO
+   // Finalization drains the copy/work streams, finishes queued Fortran
+   // callbacks, and flushes the selected measurement backend.
+   measurement->finalize(mcnstep + 1);
    correlation->flushCorrelations(gpuSim.cpuCorrelations, mcnstep + 1); 
 
    stopwatch.add("flush measurement");

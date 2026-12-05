@@ -26,7 +26,7 @@ module MonteCarlo
 
    ! public subroutines
    public :: mc_evolve, prn_mcmoments, choose_random_atom_x , allocate_mcdata
-   public :: calculate_efield
+   public :: calculate_efield, calculate_efield_tensor
 
 contains
 
@@ -59,7 +59,7 @@ contains
       use HamiltonianActions, only : effective_field
       use InputData, only : NA, N1, N2, N3, demag, ham_inp
       use DemagField
-      use DipoleManager, only : dipole_field_calculation
+      use DipoleManager, only : dipole_field_calculation, dipolar_field, macro_dipolar_field
 
             !
       implicit none
@@ -213,7 +213,7 @@ contains
             ! The field is stored in the bfield array which then is passed to the main loop
             ! This is inefficient for the brute-force methods, but it the best way to ensure
             ! that the FFT approaches can be used in an appropriate way
-            if (ham_inp%do_dip>0) then
+            if (ham_inp%do_dip==3) then
                call timing(0,'Hamiltonian   ','OF')
                call timing(0,'Dipolar Int.  ','ON')
                beff = 0.0_dblprec
@@ -228,7 +228,8 @@ contains
             do i=1, Natom
                do k=1,mensemble
                   if (demag=='Y') loc_demag_fld = loc_demag_fld + demag_update(emomM(:,iflip_a(i),k))
-                  loc_mag_fld = extfield + beff(:,iflip_a(i),k) + loc_demag_fld
+                  loc_mag_fld = extfield + loc_demag_fld
+                  if (do_dip==3) loc_mag_fld = loc_mag_fld + beff(:,iflip_a(i),k)
                   if (mode=='H') then
                      ! Heat bath algorithm
                      !call calculate_efield(Natom, Mensemble, conf_num,  do_dm,  do_pd, do_biqdm, do_bq, do_chir, &
@@ -254,6 +255,14 @@ contains
                         !! !print '(a,3f12.6)', 'SD: ',totfield
                      end if
 
+                     ! For do_dip 1/2, evaluate the dipole field from the live
+                     ! moments for this flip. The do_dip 3 FFT field remains a
+                     ! per-sweep approximation because accepted flips do not
+                     ! trigger an FFT refresh.
+                     if (do_dip==1) call dipolar_field(iflip_a(i),k,totfield,Natom,Mensemble,emomM,ham%Qdip)
+                     if (do_dip==2) call macro_dipolar_field(iflip_a(i),k,totfield,Natom,Num_macro,&
+                        Mensemble,cell_index,emomM_macro,ham%Qdip_macro)
+
                      ! Adding dipole field part
                      !totfield=totfield - beff(:,iflip_a(i),k)
                      !
@@ -264,10 +273,12 @@ contains
 
                      if (demag=='Y') loc_demag_fld = loc_demag_fld - demag_update(emomM(:,iflip_a(i),k))
                   else
-                     ! Metropolis algorithm, either in Ising or Loop Algorithm form
+                     ! Metropolis algorithm, either in Ising or Loop Algorithm form.
+                     ! do_dip 1/2 use the explicit live Qdip sum in calculate_energy;
+                     ! do_dip 3 uses its once-per-sweep field as an approximation.
                      call calculate_energy(Natom, Mensemble, nHam, conf_num, do_dm , do_pd, do_biqdm, do_bq, do_ring, do_chir, do_sa,&
                          emomM, emom, mmom, iflip_a(i), newmom_a(1:3,iflip_a(i),k), loc_mag_fld, de, k, &
-                         mult_axis, do_dip,Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
+                         mult_axis, merge(0,do_dip,do_dip==3),Num_macro,max_num_atom_macro_cell,cell_index,macro_nlistsize,&
                          macro_atom_nlist,emomM_macro,icell,macro_mag_trial,macro_trial,exc_inter,do_anisotropy,do_jtensor)
                       !!!  call effective_field(Natom,Mensemble,iflip_a(i),iflip_a(i),emomM,   &
                       !!!     mmom,            &
@@ -396,24 +407,23 @@ contains
          if (ham%taniso(iflip)==1) then
             tta=sum(emomM(:,iflip,k)*ham%eaniso(:,iflip))
             ! K1*(sin theta)^2
-            totfield(1:3) = totfield(1:3)  &
-               - 2.0_dblprec*ham%kaniso(1,iflip)*tta*ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
                ! Cubic anisotropy
          elseif (ham%taniso(iflip)==2) then
             ! K1*(sin theta)^2
             totfield(1) = totfield(1) &
             + 2*ham%kaniso(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-            + 2*ham%kaniso(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+            + 2*ham%kaniso(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             totfield(2) = totfield(2) &
                + 2*ham%kaniso(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                + 2*ham%kaniso(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          endif
          ! When both Cubic and Uniaxial are switched on
          if (ham%taniso(iflip)==7) then
@@ -422,25 +432,24 @@ contains
             tta=sum(emomM(:,iflip,k)*ham%eaniso(:,iflip))
 
             ! K1*(sin theta)^2
-            totfield(1:3) = totfield(1:3)  &
-               - 2.0_dblprec*ham%kaniso(1,iflip)*tta*ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
             ! Cubic anisotropy
             ! K1*(sin theta)^2
             aw1=ham%kaniso(1,iflip)*ham%sb(iflip)
             aw2=ham%kaniso(2,iflip)*ham%sb(iflip)
             totfield(1) = totfield(1) &
             + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-            + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+            + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             totfield(2) = totfield(2) &
                + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             totfield(3) = totfield(3) &
                + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          endif
 
          if (mult_axis=='Y') then
@@ -449,24 +458,23 @@ contains
                tta=sum(emomM(:,iflip,k)*ham%eaniso_diff(:,iflip))
 
                ! K1*(sin theta)^2
-               totfield(1:3) = totfield(1:3)  &
-                  - 2.0_dblprec*ham%kaniso_diff(1,iflip)*tta*ham%eaniso_diff(1:3,iflip) &
-                  ! K2*(sin theta)^4
-                  - 4.0_dblprec*ham%kaniso_diff(2,iflip)*(tta**2)*tta*ham%eaniso_diff(1:3,iflip)
+               totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+                  (ham%kaniso_diff(1,iflip)+2.0_dblprec*ham%kaniso_diff(2,iflip)*(1.0_dblprec-tta**2))* &
+                  ham%eaniso_diff(1:3,iflip)
             ! Cubic anisotropy
             elseif (ham%taniso_diff(iflip)==2) then
                ! K1*(sin theta)^2
                totfield(1) = totfield(1) &
                   + 2*ham%kaniso_diff(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-                  + 2*ham%kaniso_diff(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+                  + 2*ham%kaniso_diff(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
                totfield(2) = totfield(2) &
                + 2*ham%kaniso_diff(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso_diff(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso_diff(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                   + 2*ham%kaniso_diff(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-                  + 2*ham%kaniso_diff(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+                  + 2*ham%kaniso_diff(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
             endif
             ! When both Cubic and Uniaxial are switched on
@@ -475,25 +483,24 @@ contains
                tta=sum(emomM(:,iflip,k)*ham%eaniso_diff(:,iflip))
 
                ! K1*(sin theta)^2
-               totfield(1:3) = totfield(1:3)  &
-                  - 2.0_dblprec*ham%kaniso_diff(1,iflip)*tta*ham%eaniso_diff(1:3,iflip) &
-                  ! K2*(sin theta)^4
-                  - 4.0_dblprec*ham%kaniso_diff(2,iflip)*(tta**2)*tta*ham%eaniso_diff(1:3,iflip)
+               totfield(1:3) = totfield(1:3) - 2.0_dblprec*tta* &
+                  (ham%kaniso_diff(1,iflip)+2.0_dblprec*ham%kaniso_diff(2,iflip)*(1.0_dblprec-tta**2))* &
+                  ham%eaniso_diff(1:3,iflip)
                ! Cubic anisotropy
                ! K1*(sin theta)^2
                aw1=ham%kaniso_diff(1,iflip)*ham%sb_diff(iflip)
                aw2=ham%kaniso_diff(2,iflip)*ham%sb_diff(iflip)
                totfield(1) = totfield(1) &
                + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
                totfield(2) = totfield(2) &
                   + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-                  + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+                  + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
                totfield(3) = totfield(3) &
                   + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-                  + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+                  + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
             endif
          endif
       endif
@@ -560,14 +567,14 @@ contains
             szx = emomM(3,iflip,k)*emomM(1,ham%biqdmlist(j,iflip),k)-&
                emomM(1,iflip,k)*emomM(3,ham%biqdmlist(j,iflip),k)
             totfield(1) = totfield(1) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               szx*emomM(3,ham%biqdmlist(j,iflip),k)-&
-               sxy*emomM(2,ham%biqdmlist(j,iflip),k))
+               sxy*emomM(2,ham%biqdmlist(j,iflip),k)-&
+               szx*emomM(3,ham%biqdmlist(j,iflip),k))
             totfield(2) = totfield(2) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               sxy*emomM(1,ham%biqdmlist(j,iflip),k)-&
-               syz*emomM(3,ham%biqdmlist(j,iflip),k))
+               syz*emomM(3,ham%biqdmlist(j,iflip),k)-&
+               sxy*emomM(1,ham%biqdmlist(j,iflip),k))
             totfield(3) = totfield(3) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip_ham)*(&
-               syz*emomM(2,ham%biqdmlist(j,iflip),k)-&
-               szx*emomM(1,ham%biqdmlist(j,iflip),k))
+               szx*emomM(1,ham%biqdmlist(j,iflip),k)-&
+               syz*emomM(2,ham%biqdmlist(j,iflip),k))
          end do
       end if
 
@@ -716,14 +723,14 @@ contains
             szx = emomM(3,iflip,k)*emomM(1,ham%biqdmlist(j,iflip),k)-&
                emomM(1,iflip,k)*emomM(3,ham%biqdmlist(j,iflip),k)
             befftemp(1) = befftemp(1) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               szx*emomM(3,ham%biqdmlist(j,iflip),k)-&
-               sxy*emomM(2,ham%biqdmlist(j,iflip),k))
+               sxy*emomM(2,ham%biqdmlist(j,iflip),k)-&
+               szx*emomM(3,ham%biqdmlist(j,iflip),k))
             befftemp(2) = befftemp(2) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               sxy*emomM(1,ham%biqdmlist(j,iflip),k)-&
-               syz*emomM(3,ham%biqdmlist(j,iflip),k))
+               syz*emomM(3,ham%biqdmlist(j,iflip),k)-&
+               sxy*emomM(1,ham%biqdmlist(j,iflip),k))
             befftemp(3) = befftemp(3) + 2.0_dblprec*ham%biqdm_vect(1,j,iflip)*(&
-               syz*emomM(2,ham%biqdmlist(j,iflip),k)-&
-               szx*emomM(1,ham%biqdmlist(j,iflip),k))
+               szx*emomM(1,ham%biqdmlist(j,iflip),k)-&
+               syz*emomM(2,ham%biqdmlist(j,iflip),k))
          end do
       end if
 
@@ -752,26 +759,24 @@ contains
             !!!!!++ Lars rescaled 2.0 and 4.0 to 1.0
             ! K1*(sin theta)^2
             ! Nikos updates Coeffs. These give correct fields
-            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*ham%kaniso(1,iflip)*&
-               tta*ham%eaniso(1:3,iflip) &
-
-               ! K2*(sin theta)^4
-               - 4.0_dblprec*ham%kaniso(2,iflip)*(tta**2)*tta*ham%eaniso(1:3,iflip)
+            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
 
             ! Cubic anisotropy
          elseif (ham%taniso(iflip)==2) then
             ! K1*(sin theta)^2
             befftemp(1) = befftemp(1) &
                + 2*ham%kaniso(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             befftemp(2) = befftemp(2) &
                + 2*ham%kaniso(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             befftemp(3) = befftemp(3) &
                + 2*ham%kaniso(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*ham%kaniso(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*ham%kaniso(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          endif
 
@@ -781,13 +786,9 @@ contains
             ! Uniaxial anisotropy
             tta=(emomM(1,iflip,k)*ham%eaniso(1,iflip)+emomM(2,iflip,k)*ham%eaniso(2,iflip)+emomM(3,iflip,k)*ham%eaniso(3,iflip))
             ! K1*(sin theta)^2
-            befftemp(1:3) = befftemp(1:3)  &
-               - 2.00_dblprec*ham%kaniso(1,iflip)*&
-               tta&
-               *ham%eaniso(1:3,iflip) &
-               ! K2*(sin theta)^4
-            -4.00_dblprec*ham%kaniso(2,iflip)*&
-               (tta**2)*tta*ham%eaniso(1:3,iflip)
+            befftemp(1:3) = befftemp(1:3) - 2.0_dblprec*tta* &
+               (ham%kaniso(1,iflip)+2.0_dblprec*ham%kaniso(2,iflip)*(1.0_dblprec-tta**2))* &
+               ham%eaniso(1:3,iflip)
 
             ! Cubic anisotropy
             ! K1*(sin theta)^2
@@ -795,15 +796,15 @@ contains
             aw2=ham%kaniso(2,iflip)*ham%sb(iflip)
             befftemp(1) = befftemp(1) &
                + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-               + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+               + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
             befftemp(2) = befftemp(2) &
                + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-               + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+               + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
             befftemp(3) = befftemp(3) &
                + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-               + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+               + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          endif
          
@@ -822,15 +823,15 @@ contains
          !!!       ! K1*(sin theta)^2
          !!!       totfield(1) = totfield(1) &
          !!!          + 2*ham%kaniso_diff(1,iflip)*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-         !!!          + 2*ham%kaniso_diff(2,iflip)+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+         !!!          + 2*ham%kaniso_diff(2,iflip)*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
          !!!       totfield(2) = totfield(2) &
          !!!       + 2*ham%kaniso_diff(1,iflip)*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-         !!!       + 2*ham%kaniso_diff(2,iflip)+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+         !!!       + 2*ham%kaniso_diff(2,iflip)*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
          !!!       totfield(3) = totfield(3) &
          !!!          + 2*ham%kaniso_diff(1,iflip)*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-         !!!          + 2*ham%kaniso_diff(2,iflip)+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+         !!!          + 2*ham%kaniso_diff(2,iflip)*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
 
          !!!    endif
          !!!    ! When both Cubic and Uniaxial are switched on
@@ -849,32 +850,19 @@ contains
          !!!       aw2=ham%kaniso_diff(2,iflip)*ham%sb_diff(iflip)
          !!!       totfield(1) = totfield(1) &
          !!!       + 2*aw1*emomM(1,iflip,k)*(emomM(2,iflip,k)**2+emomM(3,iflip,k)**2) &
-         !!!       + 2*aw2+emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
+         !!!       + 2*aw2*emomM(1,iflip,k)*emomM(2,iflip,k)**2*emomM(3,iflip,k)**2
 
          !!!       totfield(2) = totfield(2) &
          !!!          + 2*aw1*emomM(2,iflip,k)*(emomM(3,iflip,k)**2+emomM(1,iflip,k)**2) &
-         !!!          + 2*aw2+emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
+         !!!          + 2*aw2*emomM(2,iflip,k)*emomM(3,iflip,k)**2*emomM(1,iflip,k)**2
 
          !!!       totfield(3) = totfield(3) &
          !!!          + 2*aw1*emomM(3,iflip,k)*(emomM(1,iflip,k)**2+emomM(2,iflip,k)**2) &
-         !!!          + 2*aw2+emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
+         !!!          + 2*aw2*emomM(3,iflip,k)*emomM(1,iflip,k)**2*emomM(2,iflip,k)**2
          !!!    endif
          !!! endif
          
       endif
-         ! Dipolar Interaction Jonathan 19-07-2012
-!        if(present(ham%Qdip)) then
-            if(do_dip==1) then
-               do j=1,Natom
-                  !          do k=1,Mensemble
-                  befftemp(1) = befftemp(1) + ham%Qdip(1,1,j,iflip)*emomM(1,j,k) + ham%Qdip(2,1,j,iflip)*emomM(2,j,k) + ham%Qdip(3,1,j,iflip)*emomM(3,j,k)
-                  befftemp(2) = befftemp(2) + ham%Qdip(1,2,j,iflip)*emomM(1,j,k) + ham%Qdip(2,2,j,iflip)*emomM(2,j,k) + ham%Qdip(3,2,j,iflip)*emomM(3,j,k)
-                  befftemp(3) = befftemp(3) + ham%Qdip(1,3,j,iflip)*emomM(1,j,k) + ham%Qdip(2,3,j,iflip)*emomM(2,j,k) + ham%Qdip(3,3,j,iflip)*emomM(3,j,k)
-                  !          end do
-               end do
-            end if
-!        end if
-
          !-----------------------------------------------------------------------------------------------------------------------
 
          ! Add static field

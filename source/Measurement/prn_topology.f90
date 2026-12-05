@@ -74,7 +74,7 @@ contains
          if (skyno=='Y') then
 
             ! Wite the total skyrmion number to the buffer
-            call buffer_skyno(Natom, Mensemble,N1,N2,mstep-1,emomM,emom,            &
+            call buffer_skyno(NA,Natom, Mensemble,N1,N2,mstep-1,emomM,emom,         &
                bcount_skyno,delta_t,real_time_measure)
 
             ! Write the type projected skyrmion number to the buffer
@@ -528,7 +528,7 @@ contains
         ! SUBROUTINE buffer_skyno  
         !> Buffer the skyrmion number
    !---------------------------------------------------------------------------------
-        subroutine buffer_skyno(Natom, Mensemble,N1,N2,mstep,emomM,emom,bcount_skyno,           &
+        subroutine buffer_skyno(NA,Natom, Mensemble,N1,N2,mstep,emomM,emom,bcount_skyno,        &
                 delta_t,real_time_measure)
       !
       use Gradients
@@ -538,6 +538,7 @@ contains
 
       integer, intent(in) :: N1    !< Number of cell repetitions in x direction
       integer, intent(in) :: N2    !< Number of cell repetitions in y direction
+      integer, intent(in) :: NA    !< Number of basis atoms per unit cell
       integer, intent(in) :: mstep !< Current simulation step
       integer, intent(in) :: Natom !< Number of atoms in system
       integer, intent(in) :: Mensemble     !< Number of ensembles
@@ -548,7 +549,7 @@ contains
       character(len=1), intent(in) :: real_time_measure !< Measurements displayed in real time
 
       call grad_moments(Natom, Mensemble,emom, grad_mom)
-      skynob(bcount_skyno)=pontryagin_no(Natom, Mensemble,emomM, grad_mom)
+      skynob(bcount_skyno)=pontryagin_no(Natom, Mensemble,emom, grad_mom)/NA
 
       if (real_time_measure=='Y') then
          indxb_skyno(bcount_skyno)=nint(real(mstep,dblprec)*delta_t)
@@ -586,8 +587,8 @@ contains
       if (skyno == 'T') then
          proj_skynob(bcount_skyno,1:NT)=pontryagin_tri_proj(NT, Natom,Mensemble,emom)
       else
-         call proj_grad_moments(NT,Natom, Mensemble,atype,emomM,proj_grad_mom)
-         proj_skynob(bcount_skyno,1:NT)=proj_pontryagin_no(NT,Natom,Mensemble,atype,emomM,proj_grad_mom)
+         call proj_grad_moments(NT,Natom, Mensemble,atype,emom,proj_grad_mom)
+         proj_skynob(bcount_skyno,1:NT)=proj_pontryagin_no(NT,Natom,Mensemble,atype,emom,proj_grad_mom)
       end if
 
       if (real_time_measure=='Y') then
@@ -639,9 +640,9 @@ contains
          !sktot=0.0_dblprec
          ! Loop over the atomic sites
          do iatom=1,Natom
-            dens_skynob(bcount_skyno,iatom)=pontryagin_no_density(iatom,Natom, Mensemble,emomM, grad_mom)
-            !sktot=sktot+pontryagin_no_density(iatom,Natom, Mensemble,emomM, grad_mom)
-            !skmass(:)=skmass(:) + pontryagin_no_density(iatom,Natom, Mensemble,emomM, grad_mom)*coord(:,iatom)
+            dens_skynob(bcount_skyno,iatom)=pontryagin_no_density(iatom,Natom, Mensemble,emom, grad_mom)
+            !sktot=sktot+pontryagin_no_density(iatom,Natom, Mensemble,emom, grad_mom)
+            !skmass(:)=skmass(:) + pontryagin_no_density(iatom,Natom, Mensemble,emom, grad_mom)*coord(:,iatom)
          enddo
          !print '(a,3f12.6)' , '  SkMassC: ',skmass/sktot
       else if (skyno=='T') then

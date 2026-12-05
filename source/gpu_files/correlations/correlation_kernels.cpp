@@ -58,9 +58,9 @@ __global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2>
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int tid_in_X = grid.block_index().x * block.num_threads() + tid_in_block;
-    int stride = grid.dim_blocks().x * block.num_threads();
+    int qInd = blockIdx.y;
+    int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
+    int stride = gridDim.x * block.num_threads();
 
     // Register-based accumulation: store real and imaginary parts separately (reduced register pressure)
     real sum_re[3] = {0.0, 0.0, 0.0};
@@ -162,7 +162,7 @@ __global__ void GPUSqFinalSum_stat(GpuTensor<gpu_complex, 2> scblock, GpuTensor<
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().x;
+    int qInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -235,7 +235,7 @@ __global__ void GPUSqFinalSum_dyn(GpuTensor<gpu_complex, 2> scblock, GpuTensor<g
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().x;
+    int qInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -311,7 +311,7 @@ __global__ void GPUSqFinalSum_both(GpuTensor<gpu_complex, 2> scblock, GpuTensor<
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().x;
+    int qInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -392,11 +392,11 @@ __global__ void GPUSwSum(const GpuTensor<gpu_complex, 3> sq, const GpuTensor<rea
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int wInd = grid.block_index().z;
+    int qInd = blockIdx.y;
+    int wInd = blockIdx.z;
 
-    int tid_in_X = grid.block_index().x * block.num_threads() + tid_in_block;
-    int stride = grid.dim_blocks().x * block.num_threads();
+    int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
+    int stride = gridDim.x * block.num_threads();
 
     // Register-based accumulation: store real and imaginary parts separately
     real sum_re[3] = {0.0, 0.0, 0.0};
@@ -505,8 +505,8 @@ __global__ void GPUSwFinalSum(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_c
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = (grid.block_index().x) % nq;
-    int wInd = (grid.block_index().x) / nq;
+    int qInd = (blockIdx.x) % nq;
+    int wInd = (blockIdx.x) / nq;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators for intermediate block results
@@ -614,10 +614,10 @@ __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().z;
-    int pInd = grid.block_index().y;
-    int tid_in_X = grid.block_index().x * block.num_threads() + tid_in_block;
-    int stride = grid.dim_blocks().x * block.num_threads();
+    int qInd = blockIdx.z;
+    int pInd = blockIdx.y;
+    int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
+    int stride = gridDim.x * block.num_threads();
     int nproj = aproj.extent(0);
 
     // Register-based accumulation: store real and imaginary parts separately (reduced register pressure)
@@ -725,8 +725,8 @@ __global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTen
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int pInd = grid.block_index().x;
+    int qInd = blockIdx.y;
+    int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -799,8 +799,8 @@ __global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTens
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int pInd = grid.block_index().x;
+    int qInd = blockIdx.y;
+    int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -876,8 +876,8 @@ __global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTen
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int pInd = grid.block_index().x;
+    int qInd = blockIdx.y;
+    int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
     // Register-based accumulators
@@ -959,16 +959,16 @@ __global__ void GPUSwProjSum(const GpuTensor<gpu_complex, 4> sq, const GpuTensor
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = grid.block_index().y;
-    int wInd = grid.block_index().z;
+    int qInd = blockIdx.y;
+    int wInd = blockIdx.z;
 
-    int pInd = grid.block_index().x / blockN;
-    int bInd = grid.block_index().x % blockN;
+    int pInd = blockIdx.x / blockN;
+    int bInd = blockIdx.x % blockN;
     
     int tid_in_X = bInd * blockDim.x + threadIdx.x;
     int stride   = blockN * blockDim.x;
-    //int tid_in_X = grid.block_index().x * block.num_threads() + tid_in_block;
-    //int stride = grid.dim_blocks().x * block.num_threads();
+    //int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
+    //int stride = gridDim.x * block.num_threads();
 
     // Register-based accumulation: store real and imaginary parts separately
     real sum_re[3] = {0.0, 0.0, 0.0};
@@ -1086,9 +1086,9 @@ __global__ void GPUSwProjFinalSum(GpuTensor<gpu_complex, 4> scblock, GpuTensor<g
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = (grid.block_index().y);
-    int wInd = (grid.block_index().z);
-    int pInd = (grid.block_index().x);
+    int qInd = (blockIdx.y);
+    int wInd = (blockIdx.z);
+    int pInd = (blockIdx.x);
 
     int tid_in_Q = tid_in_block;
 

@@ -131,6 +131,7 @@ contains
                endif
             endif
             ! Apply Hamiltonian to obtain effective field
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call timing(0,'Initial       ','OF')
             call timing(0,'Hamiltonian   ','ON')
             call effective_field(Natom,Mensemble,1,Natom, &
@@ -160,6 +161,7 @@ contains
                if(ipSDEalgh==1.or.ipSDEalgh==4.or.ipSDEalgh==5.or.ipSDEalgh==6.or.ipSDEalgh==7.or.ipSDEalgh==11) then
 
                   ! Apply Hamiltonian to obtain effective field
+                  call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
                   call timing(0,'Evolution     ','OF')
                   call timing(0,'Hamiltonian   ','ON')
                   call effective_field(Natom,Mensemble,1,Natom, &
@@ -276,6 +278,9 @@ contains
 
       ! Spin correlation measurements allowed
       call timing(0,'Measurement   ','ON')
+      ! Do not carry the final thermal draw from the initial phase into the
+      ! measurement phase's first sample.
+      thermal_field=0.0_dblprec
 
       ! Flag for G(q) sampling and G(r) calculation
       cgk_flag=0 ; cgk_flag_p=0 ; cr_flag=0 ; bcgk_flag=0 ; cgk_flag_pc=0
@@ -325,6 +330,7 @@ contains
       ! Calculate the effective field before the simulation starts, if fields are to be printed
       if (do_prn_beff=='Y') then
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,   &
             mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
             Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -347,6 +353,10 @@ contains
       Navrgcum=0
       ! Perform nstep simulation steps
       ! Observe that Fortran cannot handle a regular do loop if nstep changes dynamically
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative restart step reset to zero.'
+         rstep = 0
+      endif
       mstep=rstep+1
       !------------------------------------------------------------------------------
       ! If KMC is turned on calculate the initial rate
@@ -470,6 +480,7 @@ contains
          end if
 
          ! Apply Hamiltonian to obtain effective field
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom,emomM,   &
             mmom,external_field,time_external_field,beff,beff1,beff2, totenergy,        &
             Num_macro,cell_index,emomM_macro,macro_nlistsize,NA,N1,N2,N3,measure_energy=.false.)
@@ -514,6 +525,7 @@ contains
             !---------------------------------------------------------------------
             !! End of the induced moments treatment
             !---------------------------------------------------------------------
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom,  &
                emomM,mmom,external_field,time_external_field,     &
                beff,beff1,beff2,  &
@@ -690,6 +702,7 @@ contains
 
       ! Spin correlation measurements allowed
       call timing(0,'Measurement   ','ON')
+      thermal_field=0.0_dblprec
 
       ! Flag for G(q) sampling and G(r) calculation
       cgk_flag=0 ; cgk_flag_p=0 ; cr_flag=0 ; bcgk_flag=0 ; cgk_flag_pc=0
@@ -710,6 +723,10 @@ contains
       Navrgcum=0
       ! Perform nstep simulation steps
       ! Observe that Fortran cannot handle a regular do loop if nstep changes dynamically
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative restart step reset to zero.'
+         rstep = 0
+      endif
       mstep=rstep+1
 
       do while (mstep.LE.rstep+nstep) !+1
@@ -768,6 +785,7 @@ contains
          !   beff=beff1+beff2
          !else
 
+          call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
           call effective_field_lite(Natom,Mensemble,1,Natom,ham_inp%do_jtensor,      &
       ham_inp%do_anisotropy,ham_inp%exc_inter,ham_inp%do_dm,ham_inp%do_pd,ham_inp%do_biqdm,ham_inp%do_bq,ham_inp%do_chir,ham_inp%do_dip,emomM,mmom, &
       external_field,time_external_field,beff,beff1,beff2,ham_inp%mult_axis,totenergy,NA,N1,N2,N3)
@@ -811,6 +829,7 @@ contains
                !! End of the induced moments treatment
                !---------------------------------------------------------------------
             !call effective_field_lite(Natom,Mensemble,1,Natom,emomM,mmom,external_field,beff,beff1,beff2,totenergy,NA,N1,N2,N3)
+          call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
           call effective_field_lite(Natom,Mensemble,1,Natom,ham_inp%do_jtensor,      &
       ham_inp%do_anisotropy,ham_inp%exc_inter,ham_inp%do_dm,ham_inp%do_pd,ham_inp%do_biqdm,ham_inp%do_bq,ham_inp%do_chir,ham_inp%do_dip,emomM,mmom, &
       external_field,time_external_field,beff,beff1,beff2,ham_inp%mult_axis,totenergy,NA,N1,N2,N3)
@@ -969,6 +988,7 @@ contains
       use MetaTypes
        use Polarization
        use HamiltonianData
+      use CalculateFields, only : calc_external_fields
 
       ! Common stuff
       integer :: whichsim !< Type of simulation, 0 - SD, 1 -MC
@@ -979,13 +999,27 @@ contains
       whichphase = 1
       cgk_flag = 0
       dummy_mstep = 0
+      thermal_field=0.0_dblprec
+
+      if (rstep < 0) then
+         write(*,'(1x,a)') 'Warning: negative GPU restart step reset to zero.'
+         rstep = 0
+      endif
+
+      ! Match CPU measurement-phase setup before the Fortran arrays are copied
+      ! into the GPU lattice. Without this, the device sees zero static field.
+      call calc_external_fields(Natom,Mensemble,hfield,anumb,external_field, &
+         do_bpulse,sitefld,sitenatomfld)
+
+      if (do_spintemp=='Y') then
+         ntmp=nstep/spintemp_step+2
+         call spintemperature(Natom,Mensemble,mstep,ntmp,simid,emomM,beff,0)
+         if (do_gpu_measurements /= 'Y') then
+            write(*,'(1x,a)') 'Warning: do_spintemp Y is enabled without GPU measurements; spin-temperature samples may be unavailable.'
+         endif
+      endif
 
       if (do_gpu_measurements =='Y') then
-         if (do_spintemp=='Y') then
-            ntmp=nstep/spintemp_step
-            call spintemperature(Natom,Mensemble,mstep,ntmp,simid,emomM,beff,0)
-         end if
-
          if (do_pol=='Y') then
             call init_polarization(Natom,Mensemble,ham%max_no_neigh,ham%nlist,coord,1)
          end if
@@ -1010,6 +1044,7 @@ contains
          call gpuSim_initiateMatrices(0)
          call gpuSim_gpuRunSimulation(whichsim, whichphase, gpu_mc_bf);
          call gpuSim_release();
+      mstep = rstep+nstep+1
 
       !else if (do_gpu==2) then     !C/C++
       !   call cMdSim_initiateConstants() ! calls mdSimulation.cpp to copy initial constants from fortrandata.hpp
@@ -1109,6 +1144,7 @@ contains
       ipstep = 1
       do while(ipstep.LE.niter)
 
+         call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
          call effective_field(Natom,Mensemble,1,Natom, &
             emomM,mmom,external_field,time_external_field,beff,beff1,    &
             beff2,      &
@@ -1127,6 +1163,7 @@ contains
 
          if(sd_alg==1.or.sd_alg==4.or.sd_alg==5.or.sd_alg==6.or.sd_alg==7.or.sd_alg==11) then
 
+            call refresh_macro_mom_if_needed(ham_inp%do_dip,Natom,Mensemble,mmom,emom,emomM)
             call effective_field(Natom,Mensemble,1,Natom, &
                emomM,mmom,external_field,                   &
                time_external_field,beff,beff1,beff2,denergy,Num_macro,        &

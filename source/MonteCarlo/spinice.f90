@@ -1767,9 +1767,9 @@ subroutine calculate_spinice_energy(Natom, Mensemble, nHam, max_no_neigh, conf_n
                if (iloop==1) then
                   e_c=e_c-biqdm_vect(1,j,catom)*(emomM(2,catom,k)*emomM(3,biqdmlist(j,catom),k)- &
                   emomM(3,catom,k)*emomM(2,biqdmlist(j,catom),k))**2- &
-                  biqdm_vect(1,j,catom)*(emom(3,catom,k)*emomM(1,biqdmlist(j,catom),k)- &
+                  biqdm_vect(1,j,catom)*(emomM(3,catom,k)*emomM(1,biqdmlist(j,catom),k)- &
                   emomM(1,catom,k)*emomM(3,biqdmlist(j,catom),k))**2- &
-                  biqdm_vect(1,j,catom)*(emom(1,catom,k)*emomM(2,biqdmlist(j,catom),k)- &
+                  biqdm_vect(1,j,catom)*(emomM(1,catom,k)*emomM(2,biqdmlist(j,catom),k)- &
                   emomM(2,catom,k)*emomM(1,biqdmlist(j,catom),k))**2
                else
                   e_t=e_t-biqdm_vect(1,j,catom)*(emomM(2,catom,k)*emomM(3,biqdmlist(j,catom),k)- &

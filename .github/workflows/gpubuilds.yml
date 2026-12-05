@@ -18,7 +18,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            cmake gfortran make libopenblas-dev liblapack-dev libfftw3-dev
+            cmake gfortran make git libopenblas-dev liblapack-dev libfftw3-dev
       - name: Configure
         # The runner has no visible GPU, so the preset's CMAKE_CUDA_ARCHITECTURES=native
         # default cannot resolve; pin an architecture explicitly.
@@ -41,7 +41,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            cmake gfortran make libopenblas-dev liblapack-dev libfftw3-dev
+            cmake gfortran make git libopenblas-dev liblapack-dev libfftw3-dev
       - name: Configure
         # One architecture only: the preset targets gfx90a;gfx942, and a
         # compile-only runner gains nothing from building both.

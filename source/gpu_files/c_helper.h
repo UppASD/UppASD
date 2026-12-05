@@ -22,10 +22,12 @@ extern void fortran_do_measurements(const int* mstep, int* do_copy);
 extern void fortran_do_correlations(const int* mstep, int* do_copy);
 extern void fortran_moment_update();
 extern void fortran_flush_measurements(const int* mstep);
+extern void fortran_validate_gpu_hamiltonian();
+extern void fortran_gpu_thermal_snapshot_requested(int* snapshot_requested);
 extern void fortran_print_correlations();
 extern void fortran_measure_correlations(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const int* mstep);
-extern void fortran_measure_rest(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const int* mstep);
-extern void fortran_measure_moment(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const int* mstep);
+extern void fortran_measure_rest(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const fortran_real* thermalField, const int* mstep);
+extern void fortran_measure_moment(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const fortran_real* thermalField, const int* mstep);
 extern void fortran_calc_simulation_status_variables(fortran_real* mavg);
 extern void fortran_fill_rngarray(fortran_real* ranv, const int* len);
 extern void fortran_set_mstep(const int* mstep);
@@ -59,8 +61,18 @@ inline void call_fortran_measure_correlations(const fortran_real* emomM, const f
    ::fortran_measure_correlations(emomM, emom, mmom, &mstep);
 }
 
-inline void call_fortran_measure_rest(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, int mstep) {
-   ::fortran_measure_rest(emomM, emom, mmom, beff, &mstep);
+inline void call_fortran_measure_rest(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const fortran_real* thermalField, int mstep) {
+   ::fortran_measure_rest(emomM, emom, mmom, beff, thermalField, &mstep);
+}
+
+inline void call_fortran_measure_moment(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, const fortran_real* beff, const fortran_real* thermalField, int mstep) {
+   ::fortran_measure_moment(emomM, emom, mmom, beff, thermalField, &mstep);
+}
+
+inline bool call_fortran_gpu_thermal_snapshot_requested() {
+   int requested = 0;
+   ::fortran_gpu_thermal_snapshot_requested(&requested);
+   return requested != 0;
 }
 
 // Checking if its time to copy data
@@ -77,10 +89,6 @@ inline int call_fortran_do_correlations(int mstep) {
    int do_copy = 0;
    ::fortran_do_correlations(&mstep, &do_copy);
    return do_copy;
-}
-
-inline void call_fortran_measure_moment(const fortran_real* emomM, const fortran_real* emom, const fortran_real* mmom, int mstep) {
-   ::fortran_measure_moment(emomM, emom, mmom, &mstep);
 }
 
 // RNG

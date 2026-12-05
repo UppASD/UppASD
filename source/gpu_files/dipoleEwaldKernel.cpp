@@ -13,13 +13,14 @@ constexpr double pi = 3.141592653589793238462643383279502884;
 constexpr double minimum_tolerance = 128.0 * std::numeric_limits<double>::epsilon();
 
 using Vector = std::array<double, 3>;
+using Extents = std::array<int, 3>;
 using Tensor = std::array<double, 9>;
 using Complex = std::complex<double>;
 
 struct CandidateResult {
    double alpha = 0.0;
-   int real_extent = 0;
-   int reciprocal_extent = 0;
+   Extents real_extent{};
+   Extents reciprocal_extent{};
    double real_residual = 0.0;
    double reciprocal_residual = 0.0;
    std::size_t real_work = 0;
@@ -173,11 +174,12 @@ Vector displacement(const DipolePeriodicGeometry& geometry, std::size_t d1, std:
               subtract(geometry.basis_offsets[target_basis], geometry.basis_offsets[source_basis]));
 }
 
-Tensor sumReal(const DipolePeriodicGeometry& geometry, const Vector& displacement_vector, double alpha, int extent,
+Tensor sumReal(const DipolePeriodicGeometry& geometry, const Vector& displacement_vector, double alpha,
+               const Extents& extent,
                std::size_t& work) {
    Tensor result{};
-   for(int n3 = -extent; n3 <= extent; ++n3) for(int n2 = -extent; n2 <= extent; ++n2)
-      for(int n1 = -extent; n1 <= extent; ++n1) {
+   for(int n3 = -extent[2]; n3 <= extent[2]; ++n3) for(int n2 = -extent[1]; n2 <= extent[1]; ++n2)
+      for(int n1 = -extent[0]; n1 <= extent[0]; ++n1) {
          const Vector image = matrixVector(geometry.H, {static_cast<double>(n1), static_cast<double>(n2), static_cast<double>(n3)});
          const Vector r = subtract(displacement_vector, image);
          if(dot(r, r) == 0.0) continue;
@@ -188,10 +190,10 @@ Tensor sumReal(const DipolePeriodicGeometry& geometry, const Vector& displacemen
 }
 
 Tensor sumReciprocal(const DipolePeriodicGeometry& geometry, const Vector& displacement_vector, double alpha,
-                     int extent, std::size_t& work) {
+                     const Extents& extent, std::size_t& work) {
    Tensor result{};
-   for(int n3 = -extent; n3 <= extent; ++n3) for(int n2 = -extent; n2 <= extent; ++n2)
-      for(int n1 = -extent; n1 <= extent; ++n1) {
+   for(int n3 = -extent[2]; n3 <= extent[2]; ++n3) for(int n2 = -extent[1]; n2 <= extent[1]; ++n2)
+      for(int n1 = -extent[0]; n1 <= extent[0]; ++n1) {
          if(n1 == 0 && n2 == 0 && n3 == 0) continue; // Tin foil omits physical k=0 only.
          const Vector wave = matrixVector(geometry.Brec, {static_cast<double>(n1), static_cast<double>(n2), static_cast<double>(n3)});
          const double phase = std::cos(dot(wave, displacement_vector));
@@ -203,7 +205,7 @@ Tensor sumReciprocal(const DipolePeriodicGeometry& geometry, const Vector& displ
    return result;
 }
 
-std::vector<double> sumSide(const DipolePeriodicGeometry& geometry, double alpha, int extent, bool real,
+std::vector<double> sumSide(const DipolePeriodicGeometry& geometry, double alpha, const Extents& extent, bool real,
                             std::size_t& work) {
    const std::size_t grid_cells = cells(geometry);
    const std::size_t batches = 9 * static_cast<std::size_t>(geometry.basis) * geometry.basis;
@@ -266,22 +268,79 @@ int analyticSeed(const std::array<double, 9>& matrix, double exponent_scale, dou
    return std::max(0, static_cast<int>(std::ceil(std::sqrt(-std::log(tolerance)) / (exponent_scale * shortest))) - 1);
 }
 
+Extents axisShellImages(const std::array<double, 9>& matrix, int shell) {
+   std::array<double, 3> lengths{};
+   for(unsigned int axis = 0; axis < 3; ++axis) {
+      double squared = 0.0;
+      for(unsigned int row = 0; row < 3; ++row) {
+         const double value = matrix[row + 3 * axis];
+         squared += value * value;
+      }
+      lengths[axis] = std::sqrt(squared);
+   }
+   const double shortest = *std::min_element(lengths.begin(), lengths.end());
+   if(!std::isfinite(shortest) || shortest <= 0.0) return {shell, shell, shell};
+
+   // Preserve the conservative cubic shell for strongly skew cells, where
+   // short combinations of basis vectors are not represented by column
+   // lengths.  Orthogonal rectangular cells can safely use independent
+   // extents, which avoids enumerating long-axis images in thin films.
+   bool orthogonal = true;
+   for(unsigned int first = 0; first < 3; ++first)
+      for(unsigned int second = first + 1; second < 3; ++second) {
+         double product = 0.0;
+         for(unsigned int row = 0; row < 3; ++row)
+            product += matrix[row + 3 * first] * matrix[row + 3 * second];
+         const double scale = lengths[first] * lengths[second];
+         if(scale == 0.0 || std::abs(product) > 1.0e-8 * scale) orthogonal = false;
+      }
+   if(!orthogonal) return {shell, shell, shell};
+
+   Extents result{};
+   for(unsigned int axis = 0; axis < 3; ++axis)
+      result[axis] = std::max(0, static_cast<int>(std::ceil(shell * shortest / lengths[axis])));
+   return result;
+}
+
+std::vector<double> automaticAlphaCandidates(const DipolePeriodicGeometry& geometry) {
+   const double volume_length = std::cbrt(geometry.volume);
+   const double shortest_length = fullMatrixLengthLowerBound(geometry.H);
+   if(!std::isfinite(volume_length) || volume_length <= 0.0 ||
+      !std::isfinite(shortest_length) || shortest_length <= 0.0) {
+      throw std::invalid_argument("cannot choose Ewald alpha for a degenerate periodic cell");
+   }
+   const std::array<double, 2> characteristic_lengths{{volume_length, shortest_length}};
+   const std::array<double, 3> scales{{0.75, 1.0, 1.25}};
+   std::vector<double> result;
+   result.reserve(characteristic_lengths.size() * scales.size());
+   for(const double length : characteristic_lengths)
+      for(const double scale : scales) {
+         const double candidate = scale * std::sqrt(pi) / length;
+         const bool duplicate = std::any_of(result.begin(), result.end(), [&](double existing) {
+            return std::abs(existing - candidate) <= 64.0 * std::numeric_limits<double>::epsilon() * candidate;
+         });
+         if(!duplicate) result.push_back(candidate);
+      }
+   return result;
+}
+
 CandidateResult convergeCandidate(const DipolePeriodicGeometry& geometry, double alpha, double tolerance) {
    constexpr int max_shell = 64;
    const double side_tolerance = tolerance / 4.0;
    CandidateResult result{};
    result.alpha = alpha;
-   const auto converge = [&](bool real, int seed, int& selected_extent, double& residual, std::size_t& work) {
+   const auto converge = [&](bool real, int seed, Extents& selected_extent, double& residual, std::size_t& work) {
       std::vector<double> previous;
       int stable = 0;
       for(int extent = std::max(0, seed - 1); extent <= max_shell; ++extent) {
-         std::vector<double> current = sumSide(geometry, alpha, extent, real, work);
+         const Extents images = axisShellImages(real ? geometry.H : geometry.Brec, extent);
+         std::vector<double> current = sumSide(geometry, alpha, images, real, work);
          const double change = previous.empty() ? std::numeric_limits<double>::infinity() : vectorMaxDifference(current, previous);
          const double scale = vectorMaxAbs(current);
          if(!previous.empty() && change <= side_tolerance * std::max(1.0, scale)) {
             ++stable;
             if(stable == 2) {
-               selected_extent = extent;
+               selected_extent = images;
                residual = change;
                return current;
             }
@@ -353,7 +412,8 @@ std::size_t spectralCells(const DipolePeriodicGeometry& geometry) {
    return n1 * geometry.grid[1] * geometry.grid[2];
 }
 
-std::vector<Complex> sumReciprocalAliases(const DipolePeriodicGeometry& geometry, double alpha, int extent,
+std::vector<Complex> sumReciprocalAliases(const DipolePeriodicGeometry& geometry, double alpha,
+                                          const Extents& extent,
                                           std::size_t& work) {
    const std::size_t cells_spectral = spectralCells(geometry);
    const std::size_t batches = 9 * static_cast<std::size_t>(geometry.basis) * geometry.basis;
@@ -368,9 +428,9 @@ std::vector<Complex> sumReciprocalAliases(const DipolePeriodicGeometry& geometry
             for(unsigned int target = 0; target < geometry.basis; ++target)
                for(unsigned int source = 0; source < geometry.basis; ++source) {
                   const Vector offset = subtract(geometry.basis_offsets[target], geometry.basis_offsets[source]);
-                  for(int l3 = -extent; l3 <= extent; ++l3)
-                     for(int l2 = -extent; l2 <= extent; ++l2)
-                        for(int l1 = -extent; l1 <= extent; ++l1) {
+                  for(int l3 = -extent[2]; l3 <= extent[2]; ++l3)
+                     for(int l2 = -extent[1]; l2 <= extent[1]; ++l2)
+                        for(int l1 = -extent[0]; l1 <= extent[0]; ++l1) {
                            const std::array<int, 3> n{{q[0] + static_cast<int>(geometry.grid[0]) * l1,
                                                        q[1] + static_cast<int>(geometry.grid[1]) * l2,
                                                        q[2] + static_cast<int>(geometry.grid[2]) * l3}};
@@ -410,7 +470,7 @@ double uniformBlockFormFactorSquared(const DipolePeriodicGeometry& atomistic_geo
 std::vector<Complex> sumProjectedReciprocalAliases(const DipolePeriodicGeometry& atomistic_geometry,
                                                     const DipolePeriodicGeometry& coarse_geometry,
                                                     const DipoleUniformBlockShape& block,
-                                                    double alpha, int extent, std::size_t& work) {
+                                                    double alpha, const Extents& extent, std::size_t& work) {
    const std::size_t cells_spectral = spectralCells(coarse_geometry);
    const std::size_t batches = 9 * static_cast<std::size_t>(coarse_geometry.basis) * coarse_geometry.basis;
    std::vector<Complex> result(cells_spectral * batches, Complex{});
@@ -424,9 +484,9 @@ std::vector<Complex> sumProjectedReciprocalAliases(const DipolePeriodicGeometry&
             for(unsigned int target = 0; target < coarse_geometry.basis; ++target)
                for(unsigned int source = 0; source < coarse_geometry.basis; ++source) {
                   const Vector offset = subtract(coarse_geometry.basis_offsets[target], coarse_geometry.basis_offsets[source]);
-                  for(int l3 = -extent; l3 <= extent; ++l3)
-                     for(int l2 = -extent; l2 <= extent; ++l2)
-                        for(int l1 = -extent; l1 <= extent; ++l1) {
+                  for(int l3 = -extent[2]; l3 <= extent[2]; ++l3)
+                     for(int l2 = -extent[1]; l2 <= extent[1]; ++l2)
+                        for(int l1 = -extent[0]; l1 <= extent[0]; ++l1) {
                            const std::array<int, 3> n{{q[0] + static_cast<int>(coarse_geometry.grid[0]) * l1,
                                                        q[1] + static_cast<int>(coarse_geometry.grid[1]) * l2,
                                                        q[2] + static_cast<int>(coarse_geometry.grid[2]) * l3}};
@@ -471,12 +531,13 @@ CandidateResult convergeAliasCandidate(const DipolePeriodicGeometry& geometry, d
       std::vector<double> previous;
       int stable = 0;
       for(int extent = std::max(0, seed - 1); extent <= max_shell; ++extent) {
-         std::vector<double> current = sumSide(geometry, alpha, extent, true, result.real_work);
+         const Extents images = axisShellImages(geometry.H, extent);
+         std::vector<double> current = sumSide(geometry, alpha, images, true, result.real_work);
          const double change = previous.empty() ? std::numeric_limits<double>::infinity() :
             vectorMaxDifference(current, previous);
          if(!previous.empty() && change <= side_tolerance * std::max(1.0, vectorMaxAbs(current))) {
             if(++stable == 2) {
-               result.real_extent = extent;
+               result.real_extent = images;
                result.real_residual = change;
                return;
             }
@@ -489,12 +550,13 @@ CandidateResult convergeAliasCandidate(const DipolePeriodicGeometry& geometry, d
       std::vector<Complex> previous;
       int stable = 0;
       for(int extent = std::max(0, seed - 1); extent <= max_shell; ++extent) {
-         std::vector<Complex> current = sumReciprocalAliases(geometry, alpha, extent, result.reciprocal_work);
+         const Extents images = axisShellImages(aliasReciprocalMatrix(geometry), extent);
+         std::vector<Complex> current = sumReciprocalAliases(geometry, alpha, images, result.reciprocal_work);
          const double change = previous.empty() ? std::numeric_limits<double>::infinity() :
             complexVectorMaxDifference(current, previous);
          if(!previous.empty() && change <= side_tolerance * std::max(1.0, complexVectorMaxAbs(current))) {
             if(++stable == 2) {
-               result.reciprocal_extent = extent;
+               result.reciprocal_extent = images;
                result.reciprocal_residual = change;
                return;
             }
@@ -567,9 +629,8 @@ DipoleKernelBuildResult buildPeriodicEwaldDisplacementKernel(const DipolePeriodi
       }
    }
    result.diagnostics.selected.alpha = chosen->alpha;
-   result.diagnostics.selected.real_images = {chosen->real_extent, chosen->real_extent, chosen->real_extent};
-   result.diagnostics.selected.reciprocal_images = {chosen->reciprocal_extent, chosen->reciprocal_extent,
-                                                      chosen->reciprocal_extent};
+   result.diagnostics.selected.real_images = chosen->real_extent;
+   result.diagnostics.selected.reciprocal_images = chosen->reciprocal_extent;
    result.diagnostics.selected.tolerance = settings.tolerance;
    result.diagnostics.real_tail_residual = chosen->real_residual;
    result.diagnostics.reciprocal_tail_residual = chosen->reciprocal_residual;
@@ -674,15 +735,14 @@ DipoleAliasSpectrumBuildResult buildPeriodicEwaldAliasSpectrum(const DipolePerio
                                                                  const DipoleKernelSettings& settings) {
    validate(geometry, settings);
    const auto started = std::chrono::steady_clock::now();
-   const double nominal_alpha = std::sqrt(pi) / std::cbrt(geometry.volume);
-   const std::array<double, 3> alpha_scale{{0.75, 1.0, 1.25}};
+   const auto alpha_candidates = automaticAlphaCandidates(geometry);
    std::vector<CandidateResult> candidates;
-   candidates.reserve(settings.explicit_alpha_for_testing > 0.0 ? 1 : alpha_scale.size());
+   candidates.reserve(settings.explicit_alpha_for_testing > 0.0 ? 1 : alpha_candidates.size());
    if(settings.explicit_alpha_for_testing > 0.0) {
       candidates.push_back(convergeAliasCandidate(geometry, settings.explicit_alpha_for_testing, settings.tolerance));
    } else {
-      for(const double scale : alpha_scale)
-         candidates.push_back(convergeAliasCandidate(geometry, nominal_alpha * scale, settings.tolerance));
+      for(const double alpha : alpha_candidates)
+         candidates.push_back(convergeAliasCandidate(geometry, alpha, settings.tolerance));
    }
    const auto chosen = std::min_element(candidates.begin(), candidates.end(), [](const CandidateResult& left,
                                                                                    const CandidateResult& right) {
@@ -696,9 +756,8 @@ DipoleAliasSpectrumBuildResult buildPeriodicEwaldAliasSpectrum(const DipolePerio
                                                             complete_reciprocal_work);
    result.spectral_grid = {geometry.grid[0] / 2 + 1, geometry.grid[1], geometry.grid[2]};
    result.diagnostics.selected.alpha = chosen->alpha;
-   result.diagnostics.selected.real_images = {chosen->real_extent, chosen->real_extent, chosen->real_extent};
-   result.diagnostics.selected.reciprocal_images = {chosen->reciprocal_extent, chosen->reciprocal_extent,
-                                                      chosen->reciprocal_extent};
+   result.diagnostics.selected.real_images = chosen->real_extent;
+   result.diagnostics.selected.reciprocal_images = chosen->reciprocal_extent;
    result.diagnostics.selected.tolerance = settings.tolerance;
    result.diagnostics.real_tail_residual = chosen->real_residual;
    result.diagnostics.reciprocal_tail_residual = chosen->reciprocal_residual;
@@ -725,15 +784,14 @@ DipoleAliasSpectrumBuildResult buildProjectedPeriodicEwaldAliasSpectrum(
    validateUniformBlock(atomistic_geometry, block);
    const auto started = std::chrono::steady_clock::now();
    const DipolePeriodicGeometry coarse_geometry = coarsePeriodicGeometry(atomistic_geometry, block);
-   const double nominal_alpha = std::sqrt(pi) / std::cbrt(atomistic_geometry.volume);
-   const std::array<double, 3> alpha_scale{{0.75, 1.0, 1.25}};
+   const auto alpha_candidates = automaticAlphaCandidates(atomistic_geometry);
    std::vector<CandidateResult> candidates;
-   candidates.reserve(settings.explicit_alpha_for_testing > 0.0 ? 1 : alpha_scale.size());
+   candidates.reserve(settings.explicit_alpha_for_testing > 0.0 ? 1 : alpha_candidates.size());
    if(settings.explicit_alpha_for_testing > 0.0) {
       candidates.push_back(convergeAliasCandidate(atomistic_geometry, settings.explicit_alpha_for_testing, settings.tolerance));
    } else {
-      for(const double scale : alpha_scale)
-         candidates.push_back(convergeAliasCandidate(atomistic_geometry, nominal_alpha * scale, settings.tolerance));
+      for(const double alpha : alpha_candidates)
+         candidates.push_back(convergeAliasCandidate(atomistic_geometry, alpha, settings.tolerance));
    }
    const auto chosen = std::min_element(candidates.begin(), candidates.end(), [](const CandidateResult& left,
                                                                                    const CandidateResult& right) {
@@ -752,9 +810,8 @@ DipoleAliasSpectrumBuildResult buildProjectedPeriodicEwaldAliasSpectrum(
                                                                      reciprocal_work);
    result.spectral_grid = {coarse_geometry.grid[0] / 2 + 1, coarse_geometry.grid[1], coarse_geometry.grid[2]};
    result.diagnostics.selected.alpha = chosen->alpha;
-   result.diagnostics.selected.real_images = {chosen->real_extent, chosen->real_extent, chosen->real_extent};
-   result.diagnostics.selected.reciprocal_images = {chosen->reciprocal_extent, chosen->reciprocal_extent,
-                                                      chosen->reciprocal_extent};
+   result.diagnostics.selected.real_images = chosen->real_extent;
+   result.diagnostics.selected.reciprocal_images = chosen->reciprocal_extent;
    result.diagnostics.selected.tolerance = settings.tolerance;
    result.diagnostics.real_tail_residual = chosen->real_residual;
    result.diagnostics.reciprocal_tail_residual = chosen->reciprocal_residual;

@@ -57,8 +57,10 @@ public:
 
    bool initiate(const GpuLatticeConvolutionDescriptor& descriptor, GPU_STREAM_T stream);
    // Projected device bytes for the FFT buffers, derived from the cell grid
-   // (N1,N2,N3), basis (NA) and ensembles (M). Mirror the allocations in initiate().
+   // (N1,N2,N3), basis (NA) and ensembles (M). The setup estimate includes
+   // kernel_real; steady state excludes that staging allocation.
    static std::size_t estimateBytes(const SimulationParameters& SimParam);
+   static std::size_t estimateSteadyBytes(const SimulationParameters& SimParam);
    void release();
    bool isInitiated() const;
    bool supports(const GpuLatticeConvolutionDescriptor& descriptor, unsigned int atom_count) const;
@@ -97,6 +99,9 @@ private:
    bool allocated;
    bool geometry_allocated;
    bool rij_allocated;
+   bool kernel_real_allocated;
+   bool kernel_plan_created;
+   bool kernel_built;
    GpuFftHandle forward_plan;
    GpuFftHandle backward_plan;
    GpuFftHandle kernel_plan;

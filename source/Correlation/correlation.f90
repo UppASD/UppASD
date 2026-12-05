@@ -122,7 +122,7 @@ contains
       if(do_cc=='Q'.or.do_cc=='T'.or.do_cc=='Y') then
 
          ! S(k,w)
-         if(mod(mstep-1,cc%sc_step)==1.and.cc%sc_tidx<cc%sc_max_nstep) then
+         if(mod(mstep,cc%sc_step)==0.and.cc%sc_tidx<cc%sc_max_nstep) then
 
             if(cc%gkt_flag==0) call allocate_deltatcorr(.true.,cc)
 

@@ -1,5 +1,7 @@
 #include "memoryMeasurement.h"
 
+#include <cstdio>
+
 
 void TensorMemoryTracker::printResults()
 {
@@ -44,6 +46,47 @@ int64_t TensorMemoryTracker::current_device()
     auto& t = get();
     const std::lock_guard<std::mutex> lock(t.device_mutex);
     return t.device_memory.back();
+}
+
+void TensorMemoryTracker::add_device_tensor(const void* ptr, int64_t bytes, const char* type,
+                                            const std::string& shape)
+{
+    auto& t = get();
+    {
+        const std::lock_guard<std::mutex> lock(t.device_mutex);
+        t.device_allocations[ptr] = DeviceAllocation{bytes, type, shape};
+        const int64_t prev = t.device_memory.back();
+        t.device_memory.push_back(prev + bytes);
+    }
+}
+
+void TensorMemoryTracker::remove_device_tensor(const void* ptr, int64_t bytes)
+{
+    auto& t = get();
+    {
+        const std::lock_guard<std::mutex> lock(t.device_mutex);
+        t.device_allocations.erase(ptr);
+        const int64_t prev = t.device_memory.back();
+        t.device_memory.push_back(prev - bytes);
+    }
+}
+
+void TensorMemoryTracker::print_device_inventory(const char* stage)
+{
+    auto& t = get();
+    const std::lock_guard<std::mutex> lock(t.device_mutex);
+    std::vector<std::pair<const void*, DeviceAllocation>> allocations(t.device_allocations.begin(),
+                                                                       t.device_allocations.end());
+    std::sort(allocations.begin(), allocations.end(), [](const auto& a, const auto& b) {
+        return a.second.bytes > b.second.bytes;
+    });
+    std::printf("GPU_TENSOR_INVENTORY %s count=%zu tracked_bytes=%lld\n", stage, allocations.size(),
+                static_cast<long long>(t.device_memory.back()));
+    for(const auto& [ptr, allocation] : allocations) {
+        std::printf("GPU_TENSOR %s ptr=%p type=%s shape=%s bytes=%lld\n", stage, ptr,
+                    allocation.type.c_str(), allocation.shape.c_str(),
+                    static_cast<long long>(allocation.bytes));
+    }
 }
 
 

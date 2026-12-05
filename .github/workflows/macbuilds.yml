@@ -10,19 +10,16 @@ jobs:
     strategy:
       matrix:
         include:
-          - { icon: '🟦', os: macos-latest ,sys: macos, arch: x86_64 } 
-          - { icon: '🟦', os: macos-latest ,sys: macos, arch: arm64 } 
-          - { icon: '🟦', os: macos-13 ,sys: macos, arch: x86_64 } 
-          - { icon: '🟦', os: macos-13 ,sys: macos, arch: arm64 } 
+          - { icon: '🟦', os: macos-latest, sys: macos, arch: arm64 }
         #os: [ ubuntu-latest,  macOS-latest]
         #os: [ubuntu-20.04, ubuntu-latest,  macOS-11, macOS-latest]
 
     steps:
-      - name: Provide fftw  (macOS)
+      - name: Provide FFTW and OpenMP (macOS)
         if: runner.os == 'macOS'
         run: |
-          # fftw3 
-          brew install fftw
+          # macos-latest is an arm64 runner; libomp supplies OpenMP for Clang.
+          brew install fftw libomp
           fftw-wisdom -V
             
       - uses: actions/checkout@v3
@@ -34,9 +31,9 @@ jobs:
              mkdir ./dist
              uname -a
              echo ${{runner.name}}
-             cp ./bin/sd.* ./dist/uppasd.${{matrix.sys}}.${{matrix.arch}}
+             cp ./build/bin/sd.* ./dist/uppasd.${{matrix.sys}}.${{matrix.arch}}
 
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
           name: uppasd.${{matrix.sys}}.${{matrix.arch}}
           path: ./dist/

@@ -95,7 +95,7 @@ void FortranCorrelation::queue_callback(void* data) {
 
 // Callback method
 void FortranCorrelation::queueCorrelation(std::size_t mstep) {
-   correlationQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(), nullptr, mmom.size(), MeasurementQueue::MeasurementType::Correlations);
+   correlationQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(), nullptr, nullptr, mmom.size(), MeasurementQueue::MeasurementType::Correlations);
 }
 
 // Fast copy and measurement queueing (D -> D, D -> H (async), H -> H)
@@ -164,7 +164,7 @@ void FortranCorrelation::copyQueueSlow(std::size_t mstep) {
    stopwatch.add("slow - D2H copy", static_cast<GPU_STREAM_T>(0));
 
    // Queue measurement
-   correlationQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(), nullptr, mmom.size(),  MeasurementQueue::MeasurementType::Correlations);
+   correlationQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(), nullptr, nullptr, mmom.size(),  MeasurementQueue::MeasurementType::Correlations);
 }
 
 void FortranCorrelation::measure(std::size_t mstep) {

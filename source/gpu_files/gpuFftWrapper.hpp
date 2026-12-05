@@ -29,6 +29,7 @@ using GpuFftComplex = cufftDoubleComplex;
 #define GPUFFT_FORWARD CUFFT_FORWARD
 #define GPUFFT_BACKWARD CUFFT_INVERSE
 #define GPUFFT_PLAN_MANY cufftPlanMany
+#define GPUFFT_GET_SIZE cufftGetSize
 #define GPUFFT_CREATE cufftCreate
 #define GPUFFT_SET_AUTO_ALLOCATION cufftSetAutoAllocation
 #define GPUFFT_MAKE_PLAN_MANY cufftMakePlanMany

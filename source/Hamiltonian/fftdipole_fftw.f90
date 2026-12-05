@@ -39,6 +39,9 @@ module fftdipole_fftw
    complex(C_DOUBLE_COMPLEX), dimension(:,:,:,:), allocatable :: emomM_padded
    complex(C_DOUBLE_COMPLEX), dimension(:,:,:,:,:), allocatable :: DipMat_trans
    complex(C_DOUBLE_COMPLEX), dimension(:,:,:,:,:), allocatable :: DipMat_padded
+   complex(C_DOUBLE_COMPLEX), dimension(:,:,:), allocatable, target :: fft_work
+   type(C_PTR) :: fftw_plan_forward = C_NULL_PTR
+   type(C_PTR) :: fftw_plan_backward = C_NULL_PTR
 
 contains
 
@@ -97,9 +100,7 @@ contains
 
       integer :: kk,ii,jj,I3,I2,I1,I0,IA,nu
       real(dblprec) :: scale_fact
-      type(C_PTR) :: plan
       complex(C_DOUBLE_COMPLEX), dimension(3,Npadding) :: tmp_vec
-      complex(C_DOUBLE_COMPLEX), dimension(N1_pad,N2_pad,N3_pad) :: tmp
 
       ! Do the FFTW of the magnetic moments
       call moment_transform(NA,N1,N2,N3,Natom,Npadding,Mensemble,emomM,emomM_padded,&
@@ -124,57 +125,46 @@ contains
                !$omp end parallel do
                ! Loop over the components of the vector
                do nu=1,3
-                  tmp  = (0.0_dblprec,0.0_dblprec)
-                  ! Create the plan to perform an inverse FFT
-                  !$OMP CRITICAL
-                  plan = fftw_plan_dft_3d(N3_pad,N2_pad,N1_pad,tmp,tmp,FFTW_BACKWARD,FFTW_MEASURE)
-                  !$OMP END CRITICAL
-                  tmp  = (0.0_dblprec,0.0_dblprec)
+                  fft_work = (0.0_dblprec,0.0_dblprec)
                   ! Write the array to a 3D format that has the appropriate topology
                   !$omp parallel do default(shared), private(I3,I2,I1,ii)
                   do I3=0,N3_pad-1
                      do I2=0,N2_pad-1
                         do I1=0,N1_pad-1
                            ii=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
-                           tmp(I1+1,I2+1,I3+1)=tmp_vec(nu,ii)
+                           fft_work(I1+1,I2+1,I3+1)=tmp_vec(nu,ii)
                         enddo
                      enddo
                   enddo
                   !$omp end parallel do
                   ! Calcualte the inverse FFT
-                  !$OMP CRITICAL
-                  call fftw_execute_dft(plan,tmp,tmp)
-                  !$OMP END CRITICAL
+                  call fftw_execute_dft(fftw_plan_backward,fft_work,fft_work)
                   ! The output must be normalized by the size of the array
                   scale_fact=1.0_dblprec/dble(Npadding)
-                  tmp=tmp*scale_fact
+                  fft_work=fft_work*scale_fact
                   ! Store the field in a simple 1D array
                   !$omp parallel do default(shared), private(I3,I2,I1,ii)
                   do I3=0,N3_pad-1
                      do I2=0,N2_pad-1
                         do I1=0,N1_pad-1
                            ii=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
-                           bfield_ifft(nu,I0,ii,kk)=bfield_ifft(nu,I0,ii,kk)+tmp(I1+1,I2+1,I3+1)
+                           bfield_ifft(nu,I0,ii,kk)=bfield_ifft(nu,I0,ii,kk)+fft_work(I1+1,I2+1,I3+1)
                         enddo
                      enddo
                   enddo
                   !$omp end parallel do
-                  ! Free the plan for the FFT
-                  !$OMP CRITICAL
-                  call fftw_destroy_plan(plan)
-                  !$OMP END CRITICAL
                enddo
             enddo
          enddo
       enddo
       ! Store the data in a 1D unpadded real array
       !$omp parallel do default(shared), private(I0,I1,I2,I3,ii,jj)
-      do I1=0,N1-1
+      do I3=0,N3-1
          do I2=0,N2-1
-            do I3=0,N3-1
+            do I1=0,N1-1
                do I0=1,NA
-                  ii=I0+I3*NA+I2*N3*NA+I1*N2*N3*NA
-                  jj=1+I3+I2*N3_pad+I1*N2_pad*N3_pad
+                  ii=I0+I1*NA+I2*N1*NA+I3*N1*N2*NA
+                  jj=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
                   bfield(1:3,ii,1:Mensemble)=real(bfield_ifft(1:3,I0,jj,1:Mensemble))
                enddo
             enddo
@@ -216,7 +206,19 @@ contains
          allocate(bfield_ifft(3,NA,Npadding,Mensemble),stat=i_stat)
          call memocc(i_stat,product(shape(bfield_ifft))*kind(bfield_ifft),'bfield_ifft','allocate_fft_dipole_structure')
          bfield_ifft=(0.0_dblprec,0.0_dblprec)
+         allocate(fft_work(N1_pad,N2_pad,N3_pad),stat=i_stat)
+         call memocc(i_stat,product(shape(fft_work))*kind(fft_work),'fft_work','allocate_fft_dipole_structure')
+         fft_work=(0.0_dblprec,0.0_dblprec)
+         fftw_plan_forward=fftw_plan_dft_3d(N3_pad,N2_pad,N1_pad,fft_work,fft_work,FFTW_FORWARD,FFTW_MEASURE)
+         fftw_plan_backward=fftw_plan_dft_3d(N3_pad,N2_pad,N1_pad,fft_work,fft_work,FFTW_BACKWARD,FFTW_MEASURE)
       else
+         call fftw_destroy_plan(fftw_plan_forward)
+         call fftw_destroy_plan(fftw_plan_backward)
+         fftw_plan_forward=C_NULL_PTR
+         fftw_plan_backward=C_NULL_PTR
+         i_all=-product(shape(fft_work))*kind(fft_work)
+         deallocate(fft_work,stat=i_stat)
+         call memocc(i_stat,i_all,'fft_work','allocate_fft_dipole_structure')
          i_all=-product(shape(emomM_trans))*kind(emomM_trans)
          deallocate(emomM_trans,stat=i_stat)
          call memocc(i_stat,i_all,'emomM_trans','allocate_fft_dipole_structure')
@@ -294,8 +296,6 @@ contains
       complex(C_DOUBLE_COMPLEX), dimension(3,NA,Npadding,Mensemble), intent(out) :: emomM_trans
 
       integer :: I0,kk,nu,ii,I1,I2,I3
-      type(C_PTR) :: plan
-      complex(C_DOUBLE_COMPLEX), dimension(N1_pad,N2_pad,N3_pad) :: tmp
 
       ! Padded the magnetic moment vector
       call moment_padding(NA,N1,N2,N3,Natom,Npadding,Mensemble,emomM,emomM_padded)
@@ -304,12 +304,7 @@ contains
       do kk=1,Mensemble
          do I0=1,NA
             do nu=1,3
-               tmp  = (0.0_dblprec,0.0_dblprec)
-               ! Create a plan for a 3D array that has the topology of the padded sample
-               !$OMP CRITICAL
-               plan = fftw_plan_dft_3d(N3_pad,N2_pad,N1_pad,tmp,tmp,FFTW_FORWARD,FFTW_MEASURE)
-               !$OMP END CRITICAL
-               tmp  = (0.0_dblprec,0.0_dblprec)
+               fft_work = (0.0_dblprec,0.0_dblprec)
                ! Store the data in a 3D array that conserves the topology of the
                ! underlaying sample
                !$omp parallel do default(shared), private(I3,I2,I1,ii)
@@ -317,30 +312,24 @@ contains
                   do I2=0,N2_pad-1
                      do I1=0,N1_pad-1
                         ii=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
-                        tmp(I1+1,I2+1,I3+1)=emomM_padded(nu,I0,ii,kk)
+                        fft_work(I1+1,I2+1,I3+1)=emomM_padded(nu,I0,ii,kk)
                      enddo
                   enddo
                enddo
                !$omp end parallel do
                ! Calculate the FFT
-               !$OMP CRITICAL
-               call fftw_execute_dft(plan,tmp,tmp)
-               !$OMP END CRITICAL
+               call fftw_execute_dft(fftw_plan_forward,fft_work,fft_work)
                ! Store the transformed data in a 1D array
                !$omp parallel do default(shared), private(I3,I2,I1,ii)
                do I3=0,N3_pad-1
                   do I2=0,N2_pad-1
                      do I1=0,N1_pad-1
                         ii=1+I1+I2*N1_pad+I3*N1_pad*N2_pad
-                        emomM_trans(nu,I0,ii,kk)=tmp(I1+1,I2+1,I3+1)
+                        emomM_trans(nu,I0,ii,kk)=fft_work(I1+1,I2+1,I3+1)
                      enddo
                   enddo
                enddo
                !$omp end parallel do
-               ! Free the information for the plan
-               !$OMP CRITICAL
-               call fftw_destroy_plan(plan)
-               !$OMP END CRITICAL
             enddo
          enddo
       enddo
@@ -373,7 +362,7 @@ contains
       complex(C_DOUBLE_COMPLEX), dimension(:,:,:), allocatable :: tmp
 
       ! Allocate temporal arrays for the calculation of the FFT of the dipole matrix
-      allocate(tmp(N1_pad,N2_pad,N2_pad),stat=i_stat)
+      allocate(tmp(N1_pad,N2_pad,N3_pad),stat=i_stat)
       call memocc(i_stat,product(shape(tmp))*kind(tmp),'tmp','dipole_matrix_transform')
       tmp=(0.0_dblprec,0.0_dblprec)
 

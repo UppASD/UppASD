@@ -29,6 +29,7 @@ public:
                     Tensor<real, 3>& f_emom,
                     Tensor<real, 2>& f_mmom,
                     Tensor<real, 3>& f_beff,
+                    const GpuTensor<real, 3>* thermalField,
                     MeasurementQueue& mq,
                     bool p_do_jtensor,
                     bool alwaysCopy = false
@@ -36,7 +37,7 @@ public:
     ~GpuMeasurement() override;
     void measure(size_t mstep) override;
     void updateAC(size_t mstep) override;
-    void flushMeasurements(size_t mstep) override;
+    void finalize(size_t mstep) override;
     // Exact device allocation inventory for the CUDA/HIP measurement object.
     // It is used by the run-wide preflight before this object is constructed.
     static std::size_t estimateBytes(std::size_t N, std::size_t M);
