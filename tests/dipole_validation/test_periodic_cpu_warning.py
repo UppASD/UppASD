@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check CPU rejection of finite-sample dipoles with periodic BCs."""
+"""Check CPU finite-sample dipole policy for periodic BCs."""
 from __future__ import annotations
 
 import argparse
@@ -20,22 +20,25 @@ def main() -> int:
             "do_gpu_convolution": "N", "gpu_dipole_mode": "OFF", "do_dip": "1",
             "ncell": "2 1 1", "Nstep": "1", "Mensemble": "1",
         }
-        for name, boundaries in (("periodic", "P P P"), ("periodic_x", "P 0 0")):
-            _, periodic_log = wp5.launch(
+        _, periodic_log = wp5.launch(
+            binary, parent, "periodic",
+            {**shared, "simid": "dpwppp", "BC": "P P P"}, expect_success=False)
+        if "CPU do_dip finite-sample sums reject periodic boundaries" not in periodic_log or \
+                "gpu_dipole_mode EWALD3D_FFT" not in periodic_log:
+            raise AssertionError("fully periodic CPU refusal did not suggest GPU Ewald")
+
+        for name, boundaries in (("periodic_x", "P 0 0"), ("film", "P P 0")):
+            _, partial_log = wp5.launch(
                 binary, parent, name,
-                {**shared, "simid": f"dpw{name[:3]}", "BC": boundaries}, expect_success=False)
-            if "CPU do_dip finite-sample sums reject" not in periodic_log:
-                raise AssertionError(f"CPU do_dip with BC={boundaries} was not rejected explicitly")
-            if boundaries == "P P P" and "gpu_dipole_mode EWALD3D_FFT" not in periodic_log:
-                raise AssertionError("fully periodic CPU refusal did not suggest GPU Ewald")
-            if boundaries != "P P P" and "EWALD3D_FFT requires P P P" not in periodic_log:
-                raise AssertionError("partially periodic CPU refusal did not explain the Ewald boundary contract")
+                {**shared, "simid": f"dpw{name[:3]}", "BC": boundaries})
+            if "finite-sample sum ignores periodic directions" not in partial_log:
+                raise AssertionError(f"CPU do_dip with BC={boundaries} did not warn")
 
         _, open_log = wp5.launch(
             binary, parent, "open", {**shared, "simid": "dpwarno", "BC": "0 0 0"})
         if "CPU do_dip finite-sample sums ignore periodic boundary conditions" in open_log:
             raise AssertionError("open-boundary CPU dipole setup emitted a periodic warning")
-    print("PASS periodic warning is emitted only for periodic CPU dipole runs")
+    print("PASS P P P is refused; P 0 0 and P P 0 warn; open boundaries are quiet")
     return 0
 
 

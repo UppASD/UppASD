@@ -489,7 +489,7 @@ contains
             if (BC1=='P'.and.BC2=='P'.and.BC3=='P') then
                error stop 'CPU do_dip finite-sample sums reject periodic boundaries; use GPU gpu_dipole_mode EWALD3D_FFT for P P P'
             else
-               error stop 'CPU do_dip finite-sample sums reject any periodic direction; EWALD3D_FFT requires P P P'
+               write(*,'(a)') ' WARNING: CPU do_dip finite-sample sum ignores periodic directions; the result is a finite-sample sum'
             endif
          endif
          call dipole_setup(NA,N1,N2,N3,Natom,ham_inp%do_dip,Num_macro,Mensemble,            &

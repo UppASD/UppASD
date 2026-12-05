@@ -1027,10 +1027,10 @@ if(BUILD_TESTING)
    add_test(NAME gpu-hamiltonian-refusal-audit
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_gpu_refusal_audit.py)
 
-   add_test(NAME dipole-periodic-cpu-refusal
+   add_test(NAME dipole-periodic-cpu-policy
       COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_periodic_cpu_warning.py
          --binary ${TestBinary})
-   set_tests_properties(dipole-periodic-cpu-refusal PROPERTIES
+   set_tests_properties(dipole-periodic-cpu-policy PROPERTIES
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
@@ -1133,6 +1133,15 @@ if(BUILD_TESTING)
          LABELS "gpu;${DIPOLE_GPU_LABEL};hamiltonian"
          SKIP_RETURN_CODE 77
          TIMEOUT 120
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
+      add_test(NAME dipole-na1-block-coarse-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_block_coarse_parity.py
+                 --binary ${TestBinary})
+      set_tests_properties(dipole-na1-block-coarse-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};dipole"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 180
          ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
       add_test(NAME gpu-measurement-field-output-refusal
