@@ -18,6 +18,7 @@
 #include "gpuHamiltonianCalculations.hpp"
 #include "gpuTestHooks.hpp"
 #include "measurement/gpuMeasurement.hpp"
+#include "measurement/measurementFactory.hpp"
 #include "correlations/gpuCorrelations.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -512,6 +513,7 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       {"Depondt integrator + thermfield",        GpuDepondtIntegrator::estimateBytes(P)},
       {"Energy buffers",                         energiesBytes(F, P)},
       {"GPU measurement phase",                  GpuMeasurement::estimateBytes(P.N, P.M)},
+      {"GPU thermal snapshot staging",            MeasurementFactory::thermalSnapshotStagingBytes(P.N, P.M, is_mc)},
       {"FFT convolution",                        willUseConvolution(P) ? GpuLatticeConvolutionHamiltonian::estimateBytes(P) : static_cast<std::size_t>(0)},
       {"CV6 dipole FFT, macro moments + staging", cv6DipoleBytes(P)},
       {"Correlations",                           (FortranData::do_gpu_correlations && *FortranData::do_gpu_correlations == 'Y') ? GpuCorrelations::estimateBytes(F, P) : static_cast<std::size_t>(0)},
@@ -523,7 +525,8 @@ std::size_t computeAndCheckDeviceBudget(const Flag& F, const SimulationParameter
       }
       total += l.bytes;
    }
-   if((FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) ||
+   if(gpuTestHooks().memSnapshot ||
+      (FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0) ||
       willUseConvolution(P)) {
       std::printf("Gpu: planned device tensor inventory (full-run preflight scope):\n");
       for(const auto& line : lines)

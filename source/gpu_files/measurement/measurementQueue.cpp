@@ -45,9 +45,12 @@ MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmo
          beff = nullptr;
       }
 
-      thermalField = new fortran_real[NM * 3];
-      if(_thermalField != nullptr) std::copy_n(_thermalField, NM * 3, thermalField);
-      else std::fill_n(thermalField, NM * 3, fortran_real(0));
+      if(_thermalField != nullptr) {
+         thermalField = new fortran_real[NM * 3];
+         std::copy_n(_thermalField, NM * 3, thermalField);
+      } else {
+         thermalField = nullptr;
+      }
 
    } else {
       emomM = emom = mmom = beff = thermalField = nullptr;

@@ -57,7 +57,7 @@ FortranMeasurement::FortranMeasurement(const GpuTensor<real, 3>& p1, const GpuTe
       tmp_emom.Allocate(3, N, M);
       tmp_mmom.Allocate(N, M);
       tmp_beff.Allocate(3, N, M);
-      tmp_thermalField.Allocate(3, N, M);
+      if(thermalField) tmp_thermalField.Allocate(3, N, M);
 
       // Initiate pinned memory
       // pinned_emomM = pinned_emom = pinned_mmom = nullptr;
@@ -66,13 +66,15 @@ FortranMeasurement::FortranMeasurement(const GpuTensor<real, 3>& p1, const GpuTe
       pinned_emom.AllocateHost(3, N, M);
       pinned_mmom.AllocateHost(N, M);
       pinned_beff.AllocateHost(3, N, M);
-      pinned_thermalField.AllocateHost(3, N, M);
+      if(thermalField) pinned_thermalField.AllocateHost(3, N, M);
       // cudaHostAlloc(&pinned_emomM, emomM.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_emom, emom.bytes(), cudaHostAllocDefault);
       // cudaHostAlloc(&pinned_mmom, mmom.bytes(), cudaHostAllocDefault);
    }
-   host_thermalField.AllocateHost(3, emomM.extent(1), emomM.extent(2));
-   host_thermalField.zeros();
+   if(thermalField && !fastCopy) {
+      host_thermalField.AllocateHost(3, emomM.extent(1), emomM.extent(2));
+      host_thermalField.zeros();
+   }
 }
 
 // Destructor
@@ -85,13 +87,13 @@ FortranMeasurement::~FortranMeasurement() {
       tmp_emom.Free();
       tmp_mmom.Free();
       tmp_beff.Free();
-      tmp_thermalField.Free();
+      if(thermalField) tmp_thermalField.Free();
 
       pinned_emomM.FreeHost();
       pinned_emom.FreeHost();
       pinned_mmom.FreeHost();
       pinned_beff.FreeHost();
-      pinned_thermalField.FreeHost();
+      if(thermalField) pinned_thermalField.FreeHost();
    }
 }
 
@@ -111,7 +113,8 @@ void FortranMeasurement::queue_callback(void* data) {
 // Callback method
 void FortranMeasurement::queueMeasurement(std::size_t mstep) {
    measurementQueue.push(mstep, pinned_emomM.data(), pinned_emom.data(), pinned_mmom.data(),
-                         pinned_beff.data(), pinned_thermalField.data(), mmom.size(), MeasurementQueue::MeasurementType::Moment);
+                         pinned_beff.data(), thermalField ? pinned_thermalField.data() : nullptr,
+                         mmom.size(), MeasurementQueue::MeasurementType::Moment);
 }
 
 // Fast copy and measurement queueing (D -> D, D -> H (async), H -> H)
@@ -138,7 +141,6 @@ void FortranMeasurement::copyQueueFast(std::size_t mstep) {
    tmp_mmom.copy_async(mmom, copyStream);
    tmp_beff.copy_async(beff, copyStream);
    if(thermalField) tmp_thermalField.copy_async(*thermalField, copyStream);
-   else tmp_thermalField.zeros_async(copyStream);
    GPU_EVENT_RECORD(copyDone.event(), copyStream);
    stopwatch.add("fast - D2D", copyStream);
 
@@ -148,7 +150,7 @@ void FortranMeasurement::copyQueueFast(std::size_t mstep) {
    pinned_emom.copy_async(tmp_emom, copyStream);
    pinned_mmom.copy_async(tmp_mmom, copyStream);
    pinned_beff.copy_async(tmp_beff, copyStream);
-   pinned_thermalField.copy_async(tmp_thermalField, copyStream);
+   if(thermalField) pinned_thermalField.copy_async(tmp_thermalField, copyStream);
    GPU_EVENT_RECORD(d2hDone.event(), copyStream);
 
    // Release the work stream after the D2D staging copy completes.
@@ -179,7 +181,6 @@ void FortranMeasurement::copyQueueSlow(std::size_t mstep) {
    fortran_emom.copy_sync(emom);
    fortran_beff.copy_sync(beff);
    if(thermalField) host_thermalField.copy_sync(*thermalField);
-   else host_thermalField.zeros();
 
 
    // emomM.write(FortranData::emomM);
@@ -189,7 +190,8 @@ void FortranMeasurement::copyQueueSlow(std::size_t mstep) {
 
    // Queue measurement
    measurementQueue.push(mstep, fortran_emomM.data(), fortran_emom.data(), fortran_mmom.data(),
-                         fortran_beff.data(), host_thermalField.data(), mmom.size(), MeasurementQueue::MeasurementType::Moment);
+                         fortran_beff.data(), thermalField ? host_thermalField.data() : nullptr,
+                         mmom.size(), MeasurementQueue::MeasurementType::Moment);
 }
 
 void FortranMeasurement::measure(std::size_t mstep) {

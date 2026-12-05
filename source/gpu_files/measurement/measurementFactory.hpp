@@ -9,8 +9,11 @@
 #include "gpuMeasurement.hpp"
 #include "fortranMeasurement.hpp"
 #include "measurementQueue.hpp"
+#include "c_helper.h"
 
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 
 class MeasurementFactory
 {
@@ -22,6 +25,8 @@ public:
                                               bool do_jtensor,
                                               const GpuTensor<real, 3>* thermalField = nullptr)
     {
+        const auto* thermalSnapshot =
+            thermalField && call_fortran_gpu_thermal_snapshot_requested() ? thermalField : nullptr;
         if (*FortranData::do_cuda_measurements == 'Y')
         {
             std::cout << "GpuMeasurement used" << std::endl;
@@ -32,7 +37,7 @@ public:
                 cpuLattice.emom,
                 cpuLattice.mmom,
                 cpuLattice.beff,
-                thermalField,
+                thermalSnapshot,
                 mq,
                 do_jtensor
             );
@@ -45,7 +50,7 @@ public:
                 gpuLattice.emom,
                 gpuLattice.mmom,
                 gpuLattice.beff,
-                thermalField,
+                thermalSnapshot,
                 cpuLattice.emomM,
                 cpuLattice.emom,
                 cpuLattice.mmom,
@@ -53,5 +58,20 @@ public:
                 mq
             );
         }
+    }
+
+    static std::size_t thermalSnapshotStagingBytes(std::size_t N, std::size_t M, bool is_mc)
+    {
+        if(is_mc || !call_fortran_gpu_thermal_snapshot_requested()) return 0;
+#if defined(USE_FAST_COPY)
+        if(N > std::numeric_limits<std::size_t>::max() / 3 ||
+           3 * N > std::numeric_limits<std::size_t>::max() / M ||
+           3 * N * M > std::numeric_limits<std::size_t>::max() / sizeof(real)) {
+            throw std::runtime_error("GPU thermal snapshot memory estimate overflow");
+        }
+        return 3 * N * M * sizeof(real);
+#else
+        return 0;
+#endif
     }
 };

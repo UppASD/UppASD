@@ -13,7 +13,7 @@ module FieldData
    real(dblprec), dimension(:,:,:), allocatable :: b2eff !< Temporary storage of magnetic field
    real(dblprec), dimension(:,:,:), allocatable :: external_field !< External magnetic field
    real(dblprec), dimension(:,:,:), allocatable :: time_external_field
-   real(dblprec), dimension(:,:,:), allocatable :: thermal_field
+   real(dblprec), dimension(:,:,:), allocatable, target :: thermal_field
    !
    real(dblprec), dimension(:,:), allocatable :: field1 !< Average internal effective field
    real(dblprec), dimension(:,:), allocatable :: field2 !< Average external effective field

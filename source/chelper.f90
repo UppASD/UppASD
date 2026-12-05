@@ -210,7 +210,8 @@ module Chelper
       fortran_moment_update,fortran_flush_measurements,FortranData_Initiate,        &
       fortran_calc_simulation_status_variables, fortran_print_measurables,          &
       fortran_print_correlations, fortran_measure_correlations,                     &
-      fortran_measure_rest, fortran_do_correlations, fortran_validate_gpu_measurement_outputs
+      fortran_measure_rest, fortran_do_correlations, fortran_validate_gpu_measurement_outputs, &
+      fortran_gpu_thermal_snapshot_requested
 
 contains
 
@@ -264,6 +265,17 @@ contains
          error stop 'Unsupported GPU field-derived measurement output'
       endif
    end subroutine fortran_validate_gpu_measurement_outputs
+
+   subroutine fortran_gpu_thermal_snapshot_requested(snapshot_requested) &
+         bind(C, name="fortran_gpu_thermal_snapshot_requested")
+      use prn_fields, only : do_prn_beff, do_prn_torques, do_larmor_loc, do_larmor_dos
+      implicit none
+      integer(c_int), intent(out) :: snapshot_requested
+
+      snapshot_requested=0
+      if (do_prn_beff=='Y' .or. do_prn_torques=='Y' .or. &
+            do_larmor_loc=='Y' .or. do_larmor_dos=='Y') snapshot_requested=1
+   end subroutine fortran_gpu_thermal_snapshot_requested
 
    subroutine array_test(A,B,arr)
       implicit none
@@ -360,7 +372,11 @@ contains
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
       call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
-      call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      if (c_associated(ext_thermal_field)) then
+         call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      else
+         f_thermal_field => thermal_field
+      endif
       
       call measure(Natom,Mensemble,NT,NA,nHam,N1,N2,N3,simid,ext_mstep,f_emom,    &
          f_emomM,f_mmom,Nchmax,do_ralloy,Natom_full,asite_ch,achem_ch,atype,    &
@@ -412,7 +428,11 @@ contains
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
       call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
-      call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      if (c_associated(ext_thermal_field)) then
+         call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      else
+         f_thermal_field => thermal_field
+      endif
 
       sstep = f_logstep(ext_mstep,logsamp)
 

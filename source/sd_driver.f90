@@ -278,6 +278,9 @@ contains
 
       ! Spin correlation measurements allowed
       call timing(0,'Measurement   ','ON')
+      ! Do not carry the final thermal draw from the initial phase into the
+      ! measurement phase's first sample.
+      thermal_field=0.0_dblprec
 
       ! Flag for G(q) sampling and G(r) calculation
       cgk_flag=0 ; cgk_flag_p=0 ; cr_flag=0 ; bcgk_flag=0 ; cgk_flag_pc=0
@@ -699,6 +702,7 @@ contains
 
       ! Spin correlation measurements allowed
       call timing(0,'Measurement   ','ON')
+      thermal_field=0.0_dblprec
 
       ! Flag for G(q) sampling and G(r) calculation
       cgk_flag=0 ; cgk_flag_p=0 ; cr_flag=0 ; bcgk_flag=0 ; cgk_flag_pc=0
@@ -995,6 +999,7 @@ contains
       whichphase = 1
       cgk_flag = 0
       dummy_mstep = 0
+      thermal_field=0.0_dblprec
 
       if (rstep < 0) then
          write(*,'(1x,a)') 'Warning: negative GPU restart step reset to zero.'

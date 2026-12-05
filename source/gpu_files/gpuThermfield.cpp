@@ -51,6 +51,9 @@ bool GpuThermfield::initiate(std::size_t N, std::size_t M, GPU_RAND_RNGTYPE_T rn
    if(dataInitiated) return true;
    stopwatch.skip();
    field.Allocate(3, N, M);
+   // The measurement phase samples before evolveFirst() generates its first
+   // random field. Give that initial sample the same zero-field state as CPU.
+   field.zeros_async(parallel.getWorkStream());
    randomValues.Allocate(static_cast<long int>(field.size() + (field.size() & 1)));
    sigmaFactor.Allocate(N);
    if(field.empty() || randomValues.empty() || sigmaFactor.empty()) return false;
@@ -81,7 +84,9 @@ void GpuThermfield::resetConstants(const Tensor<real, 1>& temperature, real time
                                    real k_bolt, real mub, real damping) {
    stopwatch.skip();
    sigmaFactor.copy_sync(temperature);
-   const real dp = (2.0 * damping * k_bolt) / (timestep * gamma * mub * (1 + damping * damping));
+   // Match the thermal field variance used by the CPU LLG solvers:
+   // <B_th^2> = 2 alpha k_B T / (dt gamma mu_B m).
+   const real dp = (2.0 * damping * k_bolt) / (timestep * gamma * mub);
    parallel.gpuSiteCall(SetupSigmaFactor(sigmaFactor, dp));
    stopwatch.add("initiate constants");
 }
