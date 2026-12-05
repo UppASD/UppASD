@@ -1056,6 +1056,13 @@ if(BUILD_TESTING)
       TIMEOUT 10
       ENVIRONMENT "OMP_NUM_THREADS=1")
 
+   add_test(NAME dipole-vacancy-alloy-macro-refusal
+      COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/test_vacancy_alloy_macro_refusal.py
+         --binary ${TestBinary})
+   set_tests_properties(dipole-vacancy-alloy-macro-refusal PROPERTIES
+      TIMEOUT 45
+      ENVIRONMENT "OMP_NUM_THREADS=1")
+
    if(USE_FFTW)
       add_test(NAME dipole-cpu-fftw-layout
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/dipole_validation/run_cpu_fftw_layout.py

@@ -143,6 +143,10 @@ contains
       ! Creation of a file to writeout the geometry of the macro cell
       output_file = 'macro_info.'//simid//'.out'
 
+      if (Natom /= NA*N1*N2*N3) then
+         error stop 'CPU macrocells and do_dip=2 require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
+      endif
+
       ii=0
       kk=0
       if (block_size_x <= 0 .or. block_size_y <= 0 .or. block_size_z <= 0) then
@@ -168,18 +172,10 @@ contains
                   do I2=II2,min(II2+block_size_y-1,N2-1)
                      do I1=II1,min(II1+block_size_x-1,N1-1)
                         do I0=1, NA
-                           if (Natom==NA*N1*N2*N3) then
-                              ! Geometry stores regular lattices in global
-                              ! x-fastest order.  Select the atom for this
-                              ! spatial block instead of assigning the next
-                              ! atom in a block-major traversal.
-                              ii=I0+NA*(I1+N1*(I2+N2*I3))
-                           else
-                              ! Preserve the legacy traversal for incomplete
-                              !/alloy lattices whose atom-to-cell map is not
-                              ! represented by a dense regular index.
-                              ii=ii+1
-                           endif
+                           ! Geometry stores regular lattices in global
+                           ! x-fastest order. Select the corresponding atom
+                           ! rather than numbering atoms in block traversal.
+                           ii=I0+NA*(I1+N1*(I2+N2*I3))
                            macro_nlistsize(kk)=macro_nlistsize(kk)+1
                            cell_index(ii)=kk
                            macro_atom_nlist(kk,macro_nlistsize(kk))=ii
@@ -252,6 +248,9 @@ contains
       if (block_size_x <= 0 .or. block_size_y <= 0 .or. block_size_z <= 0) then
          error stop 'PME macrocell block dimensions must be positive'
       endif
+      if (Natom /= NA*N1*N2*N3) then
+         error stop 'GPU dipole macrocells require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
+      endif
       nb1=(N1+block_size_x-1)/block_size_x
       nb2=(N2+block_size_y-1)/block_size_y
       nb3=(N3+block_size_z-1)/block_size_z
@@ -284,14 +283,10 @@ contains
                   do ii2=ib2*block_size_y,min((ib2+1)*block_size_y-1,N2-1)
                      do ii1=ib1*block_size_x,min((ib1+1)*block_size_x-1,N1-1)
                         do ibasis=1,NA
-                           if (Natom==NA*N1*N2*N3) then
-                              ! Match setup_globcoord's global x-fastest atom
-                              ! numbering so the GPU FFT gathers the same
-                              ! atoms as the CPU macrocell path.
-                              iatom=ibasis+NA*(ii1+N1*(ii2+N2*ii3))
-                           else
-                              iatom=iatom+1
-                           endif
+                           ! Match setup_globcoord's global x-fastest atom
+                           ! numbering so the GPU FFT gathers the same atoms
+                           ! as the CPU macrocell path.
+                           iatom=ibasis+NA*(ii1+N1*(ii2+N2*ii3))
                            imacro=regular_fft_grid_channel(ibasis,icell,NA)
                            pme_cell_index(iatom)=imacro
                            pme_macro_nlistsize(imacro)=pme_macro_nlistsize(imacro)+1

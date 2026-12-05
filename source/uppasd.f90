@@ -1447,6 +1447,9 @@ contains
       if (trim(gpu_dipole_mode) /= 'EWALD3D_FFT' .and. trim(gpu_dipole_mode) /= 'OPEN_FFT') then
          error stop 'Only gpu_dipole_mode OFF, EWALD3D_FFT, or OPEN_FFT is supported'
       endif
+      if (geometry_ready .and. Natom /= NA*N1*N2*N3) then
+         error stop 'GPU dipole macrocells require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
+      endif
       ! This first production slice owns only the GPU spin-dynamics path.
       ! Reject both a production MC mode and an MC-like initial phase before
       ! any GPU dipole layout or device allocation is attempted.
