@@ -13,7 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { icon: '🟦', sys: mingw64, arch: x86_64 }
           - { icon: '🟨', sys: ucrt64,  arch: x86_64  } # Experimental!
           #- { icon: '🟧', sys: clang64, arch: x86_64 } # Experimental!
           #- { icon: '⬛', sys: mingw32, arch: i686 } # Disabled
