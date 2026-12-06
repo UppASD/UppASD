@@ -273,6 +273,24 @@ int main() {
                      {0.05844733810696956, -0.0699621983746795, 0.009065240023196796},
                      {0.047683512508281026, -0.06637425650840889, 0.0072712690900815224}});
 
+      // Thin-film setup must use fewer images along the long in-plane axes
+      // for real space and along the short reciprocal axis for k space.
+      auto thin_film = geometry({32.0, 0.0, 0.0, 0.0, 32.0, 0.0, 0.0, 0.0, 1.0}, {32, 32, 1});
+      const auto thin_film_alias = buildPeriodicEwaldAliasSpectrum(thin_film, settings);
+      const auto thin_film_full = buildPeriodicEwaldDisplacementKernel(thin_film, settings);
+      const auto& real_images = thin_film_alias.diagnostics.selected.real_images;
+      const auto& reciprocal_images = thin_film_full.diagnostics.selected.reciprocal_images;
+      if(real_images[0] >= real_images[2] || real_images[1] >= real_images[2] ||
+         reciprocal_images[2] >= reciprocal_images[0] || reciprocal_images[2] >= reciprocal_images[1]) {
+         throw std::runtime_error("thin-film Ewald setup did not select axis-specific image counts");
+      }
+      if(thin_film_alias.diagnostics.setup_seconds > 10.0) {
+         throw std::runtime_error("32x32x1 thin-film Ewald setup exceeded the 10-second host smoke-test budget");
+      }
+      std::printf("thin-film 32x32x1 setup: %.6fs real=(%d,%d,%d) reciprocal=(%d,%d,%d)\n",
+                  thin_film_alias.diagnostics.setup_seconds, real_images[0], real_images[1], real_images[2],
+                  reciprocal_images[0], reciprocal_images[1], reciprocal_images[2]);
+
       // A skew H must use its full metric in both direct and reciprocal sums.
       auto skew = geometry({6.0, 0.0, 0.0, 0.8, 3.0, 0.0, 0.3, 0.2, 3.4}, {2, 1, 1});
       const auto skew_result = buildPeriodicEwaldDisplacementKernel(skew, settings);

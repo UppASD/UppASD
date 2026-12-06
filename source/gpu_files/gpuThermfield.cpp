@@ -1,4 +1,7 @@
 #include "gpuThermfield.hpp"
+#include "gpuTestHooks.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include "base.hpp"
 #include "stopwatchPool.hpp"
 
@@ -48,6 +51,9 @@ bool GpuThermfield::initiate(std::size_t N, std::size_t M, GPU_RAND_RNGTYPE_T rn
    if(dataInitiated) return true;
    stopwatch.skip();
    field.Allocate(3, N, M);
+   // The measurement phase samples before evolveFirst() generates its first
+   // random field. Give that initial sample the same zero-field state as CPU.
+   field.zeros_async(parallel.getWorkStream());
    randomValues.Allocate(static_cast<long int>(field.size() + (field.size() & 1)));
    sigmaFactor.Allocate(N);
    if(field.empty() || randomValues.empty() || sigmaFactor.empty()) return false;
@@ -78,7 +84,9 @@ void GpuThermfield::resetConstants(const Tensor<real, 1>& temperature, real time
                                    real k_bolt, real mub, real damping) {
    stopwatch.skip();
    sigmaFactor.copy_sync(temperature);
-   const real dp = (2.0 * damping * k_bolt) / (timestep * gamma * mub * (1 + damping * damping));
+   // Match the thermal field variance used by the CPU LLG solvers:
+   // <B_th^2> = 2 alpha k_B T / (dt gamma mu_B m).
+   const real dp = (2.0 * damping * k_bolt) / (timestep * gamma * mub);
    parallel.gpuSiteCall(SetupSigmaFactor(sigmaFactor, dp));
    stopwatch.add("initiate constants");
 }
@@ -90,5 +98,13 @@ void GpuThermfield::randomize(const GpuTensor<real, 2>& mmom) {
                                                 static_cast<real>(0.0), static_cast<real>(1.0)));
    stopwatch.add("RNG");
    parallel.gpuAtomSiteCall(SetupField(field, randomValues, sigmaFactor, mmom));
+   if(gpuTestHooks().traceThermalField) {
+      GPU_STREAM_SYNC(parallel.getWorkStream());
+      real first[3]{};
+      GPU_MEMCPY(first, field.data(), sizeof(first), GPU_MEMCPY_DEVICE_TO_HOST);
+      std::printf("GPU_TEST_THERMAL_FIELD %.17e %.17e %.17e\n",
+                  static_cast<double>(first[0]), static_cast<double>(first[1]),
+                  static_cast<double>(first[2]));
+   }
    stopwatch.add("loop");
 }

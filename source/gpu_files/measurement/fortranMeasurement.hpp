@@ -41,20 +41,28 @@ class FortranMeasurement : public Measurable {
    GpuTensor<real, 3> tmp_emomM;
    GpuTensor<real, 3> tmp_emom;
    GpuTensor<real, 2> tmp_mmom;
+   GpuTensor<real, 3> tmp_beff;
+   GpuTensor<real, 3> tmp_thermalField;
 
    // Temporary host storage (pinned memory)
    Tensor<real, 3> pinned_emomM;
    Tensor<real, 3> pinned_emom;
    Tensor<real, 2> pinned_mmom;
+   Tensor<real, 3> pinned_beff;
+   Tensor<real, 3> pinned_thermalField;
+   Tensor<real, 3> host_thermalField;
 
    // Vectors to copy
    const GpuTensor<real, 3>& emomM;
    const GpuTensor<real, 3>& emom;
    const GpuTensor<real, 2>& mmom;
+   const GpuTensor<real, 3>& beff;
+   const GpuTensor<real, 3>* thermalField;
 
    Tensor<real, 3>& fortran_emomM;
    Tensor<real, 3>& fortran_emom;
    Tensor<real, 2>& fortran_mmom;
+   Tensor<real, 3>& fortran_beff;
 
    // Event stack
    GpuEventPool eventPool;
@@ -80,13 +88,15 @@ class FortranMeasurement : public Measurable {
 public:
    // TODO add flag for fast_copy
    FortranMeasurement(const GpuTensor<real, 3>& emomM, const GpuTensor<real, 3>& emom,
-                   const GpuTensor<real, 2>& mmom, Tensor<real, 3>& f_emomM, Tensor<real, 3>& f_emom,
-                   Tensor<real, 2>& f_mmom, MeasurementQueue& mq, bool fastCopy = DEFAULT_FAST_COPY,
+                   const GpuTensor<real, 2>& mmom, const GpuTensor<real, 3>& beff,
+                   const GpuTensor<real, 3>* thermalField,
+                   Tensor<real, 3>& f_emomM, Tensor<real, 3>& f_emom,
+                   Tensor<real, 2>& f_mmom, Tensor<real, 3>& f_beff, MeasurementQueue& mq, bool fastCopy = DEFAULT_FAST_COPY,
                    bool alwaysCopy = false);
    ~FortranMeasurement() override;
 
    // Access methods
    void measure(std::size_t mstep) override;
    void updateAC(size_t mstep) override;
-   void flushMeasurements(std::size_t mstep) override;
+   void finalize(std::size_t mstep) override;
 };

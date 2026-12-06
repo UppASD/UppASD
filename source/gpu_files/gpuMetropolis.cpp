@@ -5,6 +5,10 @@
 #include "real_type.h"
 #include "gpuStructures.hpp"
 #include "gpuMetropolis.hpp"
+#include "fortranData.hpp"
+#include "gpuTestHooks.hpp"
+#include <cstdlib>
+#include <cstdio>
 #include "thrust/device_vector.h"
 #include "thrust/host_vector.h"
 
@@ -90,8 +94,10 @@ __global__ void MCSweep(GpuTensor<GPU_RAND_STATE, 2> d_state, GpuTensor<real, 2>
             const real newProjection = xNew * ex + yNew * ey + zNew * ez;
             const real oldProjection2 = oldProjection * oldProjection;
             const real newProjection2 = newProjection * newProjection;
-            anisotropyDelta = kaniso(0, nInd) * (newProjection2 - oldProjection2) +
-                              kaniso(1, nInd) * (newProjection2 * newProjection2 - oldProjection2 * oldProjection2);
+            const real projection2Delta = newProjection2 - oldProjection2;
+            const real projection4Delta = newProjection2 * newProjection2 - oldProjection2 * oldProjection2;
+            anisotropyDelta = kaniso(0, nInd) * projection2Delta +
+                              kaniso(1, nInd) * ((real)2.0 * projection2Delta - projection4Delta);
         }
         // eneff deliberately excludes anisotropy in GPU-MC.  The on-site term above
         // matches MonteCarlo/montecarlo_common.f90 exactly, rather than linearizing it.
@@ -341,13 +347,23 @@ void GpuMetropolis::count_spins() {
 
 }
 
-void GpuMetropolis::rnd_init() {
-    srand(time(NULL));
-    unsigned long long seed = (unsigned long long)rand();
+void GpuMetropolis::rnd_init(unsigned long long phaseSeedOffset) {
+    unsigned long long seed = FortranData::gpu_rng_seed ?
+        static_cast<unsigned long long>(*FortranData::gpu_rng_seed) : 0ULL;
+    if(seed == 0ULL) {
+        srand(time(NULL));
+        seed = static_cast<unsigned long long>(rand());
+    }
+    seed += phaseSeedOffset;
+    if(seed == 0ULL) seed = 1ULL;
+    if(gpuTestHooks().traceMcSeed) {
+        std::printf("GPU_TEST_MC_RNG_SEED %llu %llu\n", seed, phaseSeedOffset);
+    }
     InitGenerator<<<taskMax, 1>>>(d_state.data(), seed, taskMax);
 }
 
-unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam, const hostLattice& cpuLattice) {
+unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam,
+                                     const hostLattice& cpuLattice, unsigned long long phaseSeedOffset) {
 
     // Assert that we're not already initialized
     release();
@@ -381,7 +397,7 @@ unsigned int GpuMetropolis::initiate(const SimulationParameters SimParam, const 
     subIdx_gpu.copy_sync(subIdx_cpu);
 
     count_spins();
-    rnd_init();
+    rnd_init(phaseSeedOffset);
     subL_spnum_gpu.copy_sync(subL_spnum_cpu);
     threads = { thread_num, 1, 1 };
     //printf("MC: HERE - 3\n");

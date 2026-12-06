@@ -56,9 +56,27 @@
     #define GPU_RAND_GENERATE_NORMAL_REAL(generator, outputPtr, n, mean, stddev) hiprandGenerateNormalDouble(generator, outputPtr, n, mean, stddev)
   #endif
 
-  // HIP exposes the wavefront width for the compilation target.  This is 32
-  // on RDNA wave32 targets and 64 on wave64 targets.
-  #define GPU_WAVEFRONT_SIZE warpSize
+  // The host compiler cannot use the device builtin as a template argument.
+  // Device compilation gets the target-specific value from Clang; host code
+  // receives the matching value from CMake based on HIP_ARCHITECTURES.
+  #if defined(__HIP_DEVICE_COMPILE__)
+    #if defined(__AMDGCN_WAVEFRONT_SIZE__)
+      #define GPU_WAVEFRONT_SIZE __AMDGCN_WAVEFRONT_SIZE__
+    #elif defined(__AMDGCN_WAVEFRONT_SIZE)
+      #define GPU_WAVEFRONT_SIZE __AMDGCN_WAVEFRONT_SIZE
+    #elif defined(__GFX9__)
+      #define GPU_WAVEFRONT_SIZE 64
+    #elif defined(__GFX10__) || defined(__GFX11__) || defined(__GFX12__)
+      #define GPU_WAVEFRONT_SIZE 32
+    #else
+      #error "HIP device compilation requires a known AMDGCN wavefront size"
+    #endif
+  #else
+    #ifndef UPPASD_HIP_WAVEFRONT_SIZE
+      #define UPPASD_HIP_WAVEFRONT_SIZE 64
+    #endif
+    #define GPU_WAVEFRONT_SIZE UPPASD_HIP_WAVEFRONT_SIZE
+  #endif
   #define WARPSIZE GPU_WAVEFRONT_SIZE
   #define SHFL_DOWN(val, offset) __shfl_down(val, offset)
 

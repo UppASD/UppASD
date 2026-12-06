@@ -29,6 +29,7 @@ public:
                     Tensor<real, 3>& f_emom,
                     Tensor<real, 2>& f_mmom,
                     Tensor<real, 3>& f_beff,
+                    const GpuTensor<real, 3>* thermalField,
                     MeasurementQueue& mq,
                     bool p_do_jtensor,
                     bool alwaysCopy = false
@@ -36,7 +37,7 @@ public:
     ~GpuMeasurement() override;
     void measure(size_t mstep) override;
     void updateAC(size_t mstep) override;
-    void flushMeasurements(size_t mstep) override;
+    void finalize(size_t mstep) override;
     // Exact device allocation inventory for the CUDA/HIP measurement object.
     // It is used by the run-wide preflight before this object is constructed.
     static std::size_t estimateBytes(std::size_t N, std::size_t M);
@@ -65,11 +66,7 @@ private:
     const uint N;
     const uint M;
     const uint NX, NY, NZ, NT;
-    const uint NA, Nchmax;
-    const char do_avrg_proj;
-    const bool do_avrg_projch;
-    const char do_cumu_proj;
-    const bool do_cumu_projch;
+    const uint NA;
 
     bool do_jtensor;
     GPU_STREAM_T workStream;
@@ -81,26 +78,12 @@ private:
     // Average magnetization
     const bool do_avrg;
     GpuVector<AverageMagnetizationData> mavg_buff_gpu;
-    GpuTensor<AverageMagnetizationData, 2> mavg_proj_buff_gpu;
-    GpuTensor<AverageMagnetizationData, 2> mavg_projch_buff_gpu;
     Vector<AverageMagnetizationData> mavg_buff_cpu;
-    Tensor<AverageMagnetizationData, 2> mavg_proj_buff_cpu;
-    Tensor<AverageMagnetizationData, 2> mavg_projch_buff_cpu;
     GpuVector<kernels::measurement::AvgMPart> mavg_partial_buff;
-    GpuTensor<kernels::measurement::AvgMPart, 2> mavg_proj_partial_buff;
-    GpuTensor<kernels::measurement::AvgMPart, 2> mavg_projch_partial_buff;
     Vector<real> mavg_iter;
     const dim3 mavg_kernel_threads;
     const dim3 mavg_kernel_blocks;
-    dim3 mavg_proj_kernel_threads;
-    dim3 mavg_proj_kernel_blocks;
-    dim3 mavg_projch_kernel_threads;
-    dim3 mavg_projch_kernel_blocks;
     size_t mavg_count = 0;
-    GpuVector<int> achem_ch_gpu;
-    GpuVector<int> atype_gpu;
-    Vector<int> achem_ch_cpu;
-    Vector<int> atype_cpu;
 
 
     // Energy
@@ -121,14 +104,6 @@ private:
     GpuVector<BinderCumulantData> cumu_buff_gpu; // scalar but tensor of rank 0 is not allowed, so rank 1 is size 1
     Vector<BinderCumulantData> cumu_buff_cpu;
     GpuVector<kernels::measurement::BinderPart> cumu_partial_buff;
-    //proj
-    GpuVector<BinderCumulantData> cumu_proj_buff_gpu; // scalar but tensor of rank 0 is not allowed, so rank 1 is size 1
-    Vector<BinderCumulantData> cumu_proj_buff_cpu;
-    GpuTensor<kernels::measurement::BinderPart, 2> cumu_proj_partial_buff;
-    //projch
-    GpuVector<BinderCumulantData> cumu_projch_buff_gpu; // scalar but tensor of rank 0 is not allowed, so rank 1 is size 1
-    Vector<BinderCumulantData> cumu_projch_buff_cpu;
-    GpuTensor<kernels::measurement::BinderPart, 2> cumu_projch_partial_buff;
     const dim3 cumu_kernel_threads;
     const dim3 cumu_kernel_blocks;
     size_t cumu_count = 0;
@@ -139,31 +114,13 @@ private:
     const dim3 cumu_ene_kernel_threads;
     const dim3 cumu_ene_kernel_blocks;
 
-    dim3 cumu_proj_kernel_threads;
-    dim3 cumu_proj_kernel_blocks;
-
-    dim3 cumu_projch_kernel_threads;
-    dim3 cumu_projch_kernel_blocks;
-
 
     // Used for both Average magnetization and Binder cumulant
     GpuTensor<real, 3> emomMEnsembleSums_partial;
     GpuTensor<real, 2> emomMEnsembleSums; // tensor of dim = 3 x M
-    GpuTensor<real, 4> emomMEnsembleNTSums_partial;
-    GpuTensor<real, 3> emomMEnsembleNTSums; 
-    GpuTensor<real, 4> emomMEnsembleNASums_partial;
-    GpuTensor<real, 3> emomMEnsembleNASums; 
-    GpuTensor<real, 4> emomMEnsembleNCSums_partial;
-    GpuTensor<real, 3> emomMEnsembleNCSums; 
     const dim3 sumOverAtoms_kernel_threads;
     const dim3 sumOverAtoms_kernel_blocks;
 
-    dim3 sumOverAtoms_NT_kernel_threads;
-    dim3 sumOverAtoms_NT_kernel_blocks;
-    dim3 sumOverAtoms_NA_kernel_threads;
-    dim3 sumOverAtoms_NA_kernel_blocks;
-    dim3 sumOverAtoms_NC_kernel_threads;
-    dim3 sumOverAtoms_NC_kernel_blocks;
 
 
     // Skyrmion number

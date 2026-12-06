@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "c_headers.hpp"
 
 #include "tensor.hpp"
@@ -18,7 +20,6 @@ private:
    real k_bolt;
    real mub;
    real damping;
-   real dp_factor;
 
    // Integrator parameters
    char stt;  // Spin transfer torque mode
@@ -55,7 +56,7 @@ public:
    ~GpuDepondtIntegrator();
 
    // Initiator
-   bool initiate(const SimulationParameters SimParam);
+   bool initiate(const SimulationParameters SimParam, std::uint64_t phaseSeedOffset = 0);
 
    // Projected device bytes (mrod/blocal/bdup + owned thermfield); mirror initiate().
    static std::size_t estimateBytes(const SimulationParameters& SimParam);
@@ -71,4 +72,5 @@ public:
    void evolveFirst(deviceLattice& gpuLattice);
 
    void evolveSecond(deviceLattice& gpuLattice);
+   const GpuTensor<real, 3>& thermalField() const { return thermfield.getField(); }
 };

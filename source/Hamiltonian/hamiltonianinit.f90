@@ -58,7 +58,7 @@ contains
       use HamiltonianMacroBlocks, only : ham_macroblock_layout, build_macroblock_layout
       use clusters,        only : allocate_cluster_hamiltoniandata,                 &
          allocate_cluster_dmhamiltoniandata, allocate_cluster_anisotropies, ham_clus
-      use InputData,       only : ham_inp
+      use InputData,       only : ham_inp, do_gpu
       !use InputData,       only : jij_scale, dm_scale, ea_model, ea_sigma
       use NeighbourMap,    only : setup_nm_nelem
       use InducedMoments
@@ -70,7 +70,6 @@ contains
       use PrintHamiltonian
       use LatticeHamiltonianInit, only : setup_neighbour_latticehamiltonian
       use DipoleManager, only : dipole_setup
-      use InputData, only : ham_inp
 
       !.. Implicit declarations
       implicit none
@@ -482,7 +481,17 @@ contains
             end if
       endif
       ! Setup the dipole-dipole interactions
+      if (do_gpu/='Y' .and. ham_inp%do_ewald=='Y') then
+         error stop 'CPU do_ewald is unsupported; use GPU gpu_dipole_mode EWALD3D_FFT for fully periodic spin dynamics'
+      endif
       if (ham_inp%do_dip>0) then
+         if (BC1=='P'.or.BC2=='P'.or.BC3=='P') then
+            if (BC1=='P'.and.BC2=='P'.and.BC3=='P') then
+               error stop 'CPU do_dip finite-sample sums reject periodic boundaries; use GPU gpu_dipole_mode EWALD3D_FFT for P P P'
+            else
+               write(*,'(a)') ' WARNING: CPU do_dip finite-sample sum ignores periodic directions; the result is a finite-sample sum'
+            endif
+         endif
          call dipole_setup(NA,N1,N2,N3,Natom,ham_inp%do_dip,Num_macro,Mensemble,            &
             max_num_atom_macro_cell,macro_nlistsize,macro_atom_nlist,alat,C1,C2,C3, &
             Bas,coord,simid,read_dipole,print_dip_tensor,qdip_files,ham%Qdip,ham%Qdip_macro)
@@ -853,9 +862,104 @@ contains
 
       ! This is metadata only: it preserves the existing atom and neighbour-list
       ! order while exposing a macrocell-grouped view to future CPU/GPU/FFT paths.
+      call validate_pair_index_lists()
       call build_macroblock_layout(ham_macroblock_layout, Natom, ham%nlist, ham%nlistsize, ham%aHam)
 
    contains
+
+      ! Validate the compact lists once during setup so the Hamiltonian hot
+      ! loops can use direct indices without checking for missing-neighbour
+      ! sentinels on every interaction.
+      subroutine validate_pair_index_lists()
+         implicit none
+         integer :: atom, slot, neighbour, ih, site_count
+
+         if (allocated(ham%nlistsize) .neqv. allocated(ham%nlist)) then
+            write(*,'(a)') 'Exchange neighbour-list storage is only partially allocated'
+            error stop 'invalid exchange neighbour-list storage'
+         endif
+         if (allocated(ham%nlistsize) .and. allocated(ham%nlist)) then
+            if (size(ham%nlistsize)<nHam .or. size(ham%nlist,2)<Natom) then
+               write(*,'(a)') 'Invalid exchange neighbour-list dimensions'
+               error stop 'invalid exchange neighbour-list dimensions'
+            endif
+            do atom=1,Natom
+               ih=ham%aHam(atom)
+               if (ih<1 .or. ih>nHam) then
+                  write(*,'(a,i0,a,i0)') 'Invalid exchange Hamiltonian index: atom=',atom,' ih=',ih
+                  error stop 'exchange aHam index outside 1:nHam'
+               endif
+               if (ham%nlistsize(ih)<0 .or. ham%nlistsize(ih)>size(ham%nlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange list size: type=',ih, &
+                     ' size=',ham%nlistsize(ih),' capacity=',size(ham%nlist,1)
+                  error stop 'invalid exchange neighbour-list size'
+               endif
+               if (do_reduced=='Y') then
+                  site_count=count(ham%nlist(:,atom)/=0)
+                  if (site_count/=ham%nlistsize(ih)) then
+                     write(*,'(a,i0,a,i0,a,i0,a,i0)') 'Reduced exchange stencil mismatch: atom=',atom, &
+                        ' type=',ih,' shared count=',ham%nlistsize(ih),' site count=',site_count
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing or extra neighbour'
+                  endif
+               endif
+               do slot=1,ham%nlistsize(ih)
+                  neighbour=ham%nlist(slot,atom)
+                  if (neighbour==0 .and. do_reduced=='Y') then
+                     write(*,'(a,i0,a,i0)') 'Reduced exchange stencil is incomplete: atom=',atom, &
+                        ' stencil type=',ih
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing neighbour'
+                  else if (neighbour<1 .or. neighbour>Natom) then
+                     write(*,'(a,i0,a,i0,a,i0)') 'Invalid exchange neighbour: atom=',atom, &
+                        ' slot=',slot,' index=',neighbour
+                     error stop 'exchange neighbour index outside 1:Natom'
+                  endif
+               enddo
+            enddo
+         endif
+
+         if (allocated(ham%dmlistsize) .neqv. allocated(ham%dmlist)) then
+            write(*,'(a)') 'DMI neighbour-list storage is only partially allocated'
+            error stop 'invalid DMI neighbour-list storage'
+         endif
+         if (allocated(ham%dmlistsize) .and. allocated(ham%dmlist)) then
+            if (size(ham%dmlistsize)<nHam .or. size(ham%dmlist,2)<Natom) then
+               write(*,'(a)') 'Invalid DMI neighbour-list dimensions'
+               error stop 'invalid DMI neighbour-list dimensions'
+            endif
+            do atom=1,Natom
+               ih=ham%aHam(atom)
+               if (ih<1 .or. ih>nHam) then
+                  write(*,'(a,i0,a,i0)') 'Invalid DMI Hamiltonian index: atom=',atom,' ih=',ih
+                  error stop 'DMI aHam index outside 1:nHam'
+               endif
+               if (ham%dmlistsize(ih)<0 .or. ham%dmlistsize(ih)>size(ham%dmlist,1)) then
+                  write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI list size: type=',ih, &
+                     ' size=',ham%dmlistsize(ih),' capacity=',size(ham%dmlist,1)
+                  error stop 'invalid DMI neighbour-list size'
+               endif
+               if (do_reduced=='Y') then
+                  site_count=count(ham%dmlist(:,atom)/=0)
+                  if (site_count/=ham%dmlistsize(ih)) then
+                     write(*,'(a,i0,a,i0,a,i0,a,i0)') 'Reduced DMI stencil mismatch: atom=',atom, &
+                        ' type=',ih,' shared count=',ham%dmlistsize(ih),' site count=',site_count
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing or extra neighbour'
+                  endif
+               endif
+               do slot=1,ham%dmlistsize(ih)
+                  neighbour=ham%dmlist(slot,atom)
+                  if (neighbour==0 .and. do_reduced=='Y') then
+                     write(*,'(a,i0,a,i0)') 'Reduced DMI stencil is incomplete: atom=',atom, &
+                        ' stencil type=',ih
+                     error stop 'do_reduced Y shares a type stencil and cannot represent a missing neighbour'
+                  else if (neighbour<1 .or. neighbour>Natom) then
+                     write(*,'(a,i0,a,i0,a,i0)') 'Invalid DMI neighbour: atom=',atom, &
+                        ' slot=',slot,' index=',neighbour
+                     error stop 'DMI neighbour index outside 1:Natom'
+                  endif
+               enddo
+            enddo
+         endif
+      end subroutine validate_pair_index_lists
 
       ! Select the coordinate-based mapper for every supported pair interaction.
       ! All consumers retain the conventional nm/nmdim representation.

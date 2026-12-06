@@ -10,6 +10,7 @@
 #include <vector>
 #include <algorithm>
 #include <fstream>
+#include <unordered_map>
 
 class TensorMemoryTracker
 {
@@ -24,6 +25,9 @@ public:
     // Peak device bytes seen so far (running max of the device series). Used by
     // the M1 pre-allocation estimator to check itself against reality.
     static int64_t peak_device();
+    static void add_device_tensor(const void* ptr, int64_t bytes, const char* type, const std::string& shape);
+    static void remove_device_tensor(const void* ptr, int64_t bytes);
+    static void print_device_inventory(const char* stage);
     static void add_host(int64_t bytes);
     static void add_device(int64_t bytes);
     static void remove_host(int64_t bytes);
@@ -42,6 +46,8 @@ private:
     std::mutex device_mutex;
     std::vector<int64_t> host_memory{0};
     std::vector<int64_t> device_memory{0};
+    struct DeviceAllocation { int64_t bytes; std::string type; std::string shape; };
+    std::unordered_map<const void*, DeviceAllocation> device_allocations;
 };
 
 

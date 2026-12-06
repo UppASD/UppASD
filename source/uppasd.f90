@@ -797,6 +797,11 @@ contains
          " Please ensure consistency between simulation method and input parameters.")
       end if
       call validate_gpu_dipole_request(.false.)
+#if defined (CUDA_V) || defined (HIP_V)
+      ! Reject host-only field-derived outputs before geometry and field setup;
+      ! some such flags allocate or consume host arrays not mirrored on GPU.
+      call fortran_validate_gpu_measurement_outputs()
+#endif
 
       !----------------------------!
       ! Reading in data from files !
@@ -1431,12 +1436,19 @@ contains
       if (.not.ieee_is_finite(gpu_dipole_tol) .or. gpu_dipole_tol <= 0.0_dblprec) then
          error stop 'gpu_dipole_tol must be finite and positive'
       endif
+      if (do_gpu=='Y' .and. ham_inp%do_dip>0 .and. trim(gpu_dipole_mode)=='OFF') then
+         error stop 'GPU runs with do_dip>0 require gpu_dipole_mode EWALD3D_FFT or OPEN_FFT; '// &
+            'legacy dipoles are not evaluated on GPU'
+      endif
       if (trim(gpu_dipole_mode) == 'OFF') return
       if (trim(gpu_dipole_mode) == 'PME3D') then
          error stop 'gpu_dipole_mode PME3D was renamed; use EWALD3D_FFT'
       endif
       if (trim(gpu_dipole_mode) /= 'EWALD3D_FFT' .and. trim(gpu_dipole_mode) /= 'OPEN_FFT') then
          error stop 'Only gpu_dipole_mode OFF, EWALD3D_FFT, or OPEN_FFT is supported'
+      endif
+      if (geometry_ready .and. Natom /= NA*N1*N2*N3) then
+         error stop 'GPU dipole macrocells require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
       endif
       ! This first production slice owns only the GPU spin-dynamics path.
       ! Reject both a production MC mode and an MC-like initial phase before

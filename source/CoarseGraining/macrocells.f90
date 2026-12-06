@@ -57,6 +57,28 @@ module macrocells
 
 contains
 
+   ! Rebuild the legacy CPU macro-dipole moments from the current atomistic
+   ! state before a field evaluation.  Predictor/corrector integrators update
+   ! emomM between field calls, so relying only on the end-of-step refresh
+   ! leaves the corrector field one state behind.
+   subroutine refresh_macro_mom_if_needed(do_dip,Natom,Mensemble,mmom,emom,emomM)
+
+      implicit none
+
+      integer, intent(in) :: do_dip
+      integer, intent(in) :: Natom
+      integer, intent(in) :: Mensemble
+      real(dblprec), dimension(Natom,Mensemble), intent(in) :: mmom
+      real(dblprec), dimension(3,Natom,Mensemble), intent(in) :: emom
+      real(dblprec), dimension(3,Natom,Mensemble), intent(in) :: emomM
+
+      if (do_dip==2) then
+         call calc_macro_mom(Natom,Num_macro,Mensemble,max_num_atom_macro_cell,  &
+            macro_nlistsize,macro_atom_nlist,mmom,emom,emomM,mmom_macro,emom_macro,emomM_macro)
+      end if
+
+   end subroutine refresh_macro_mom_if_needed
+
    !----------------------------------------------------------------------------
    ! SUBROUTINE: init_macrocell
    !
@@ -121,6 +143,10 @@ contains
       ! Creation of a file to writeout the geometry of the macro cell
       output_file = 'macro_info.'//simid//'.out'
 
+      if (Natom /= NA*N1*N2*N3) then
+         error stop 'CPU macrocells and do_dip=2 require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
+      endif
+
       ii=0
       kk=0
       if (block_size_x <= 0 .or. block_size_y <= 0 .or. block_size_z <= 0) then
@@ -146,7 +172,10 @@ contains
                   do I2=II2,min(II2+block_size_y-1,N2-1)
                      do I1=II1,min(II1+block_size_x-1,N1-1)
                         do I0=1, NA
-                           ii=ii+1 ! Atom counter
+                           ! Geometry stores regular lattices in global
+                           ! x-fastest order. Select the corresponding atom
+                           ! rather than numbering atoms in block traversal.
+                           ii=I0+NA*(I1+N1*(I2+N2*I3))
                            macro_nlistsize(kk)=macro_nlistsize(kk)+1
                            cell_index(ii)=kk
                            macro_atom_nlist(kk,macro_nlistsize(kk))=ii
@@ -219,6 +248,9 @@ contains
       if (block_size_x <= 0 .or. block_size_y <= 0 .or. block_size_z <= 0) then
          error stop 'PME macrocell block dimensions must be positive'
       endif
+      if (Natom /= NA*N1*N2*N3) then
+         error stop 'GPU dipole macrocells require a fully occupied regular lattice (Natom must equal NA*N1*N2*N3)'
+      endif
       nb1=(N1+block_size_x-1)/block_size_x
       nb2=(N2+block_size_y-1)/block_size_y
       nb3=(N3+block_size_z-1)/block_size_z
@@ -251,7 +283,10 @@ contains
                   do ii2=ib2*block_size_y,min((ib2+1)*block_size_y-1,N2-1)
                      do ii1=ib1*block_size_x,min((ib1+1)*block_size_x-1,N1-1)
                         do ibasis=1,NA
-                           iatom=iatom+1
+                           ! Match setup_globcoord's global x-fastest atom
+                           ! numbering so the GPU FFT gathers the same atoms
+                           ! as the CPU macrocell path.
+                           iatom=ibasis+NA*(ii1+N1*(ii2+N2*ii3))
                            imacro=regular_fft_grid_channel(ibasis,icell,NA)
                            pme_cell_index(iatom)=imacro
                            pme_macro_nlistsize(imacro)=pme_macro_nlistsize(imacro)+1

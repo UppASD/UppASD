@@ -65,7 +65,7 @@ private:
     void split_lattice(const Tensor<unsigned int, 2> nlist);
     unsigned int increaseneighbours_in_play(unsigned int* neigbours_in_play, Tensor<unsigned int, 2> nlist, unsigned int mnn_cur, int i);
     void refillneigbours_in_play(unsigned int* neigbours_in_play, Tensor<unsigned int, 2> nlist, int i);
-    void rnd_init();
+    void rnd_init(unsigned long long phaseSeedOffset);
     void count_spins();
 
 public:
@@ -77,7 +77,8 @@ public:
     ~GpuMetropolis();
 
     // Initiator
-    unsigned initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam, const hostLattice& cpuLattice);
+    unsigned initiate(const SimulationParameters SimParam, const hostHamiltonian& cpuHam, const hostLattice& cpuLattice,
+                      unsigned long long phaseSeedOffset = 0ULL);
    
     // Releaser
     void release();

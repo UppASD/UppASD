@@ -50,7 +50,7 @@ private:
    // StopwatchDeviceSync stopwatch;
 
     // RNG initialization & splitting into sublattices 
-     void rnd_init();
+     void rnd_init(unsigned long long phaseSeedOffset);
 
 public:
 
@@ -61,7 +61,7 @@ public:
     ~GpuMetropolis_bruteforce();
 
     // Initiator
-    bool initiate(const SimulationParameters SimParam);
+    bool initiate(const SimulationParameters SimParam, unsigned long long phaseSeedOffset = 0ULL);
    
     // Releaser
     void release();

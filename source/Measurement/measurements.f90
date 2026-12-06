@@ -30,7 +30,7 @@ contains
    !> Niklas Fejes
    !-----------------------------------------------------------------------------
    subroutine do_measurements(mstep,do_avrg,do_tottraj,avrg_step,ntraj,tottraj_step,&
-      traj_step,do_cumu,cumu_step,logsamp,do_copy,do_gpu_measurements)
+      traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
       !
       implicit none
       !
@@ -43,6 +43,8 @@ contains
       integer, intent(in), dimension(ntraj) :: traj_step !< Interval for sampling individual trajectories
       character(len=1), intent(in) :: do_cumu            !< Measure Binder cumulant, susceptibility, and specific heat(Y/N)
       integer, intent(in)          :: cumu_step          !< Interval for sampling Binder cumulant
+      character(len=1), intent(in) :: skyno               !< GPU skyrmion-number method
+      integer, intent(in)          :: skyno_step          !< Interval for sampling skyrmion number
       character(len=1)             :: logsamp            !< Sample measurements logarithmically (Y/N)
       integer, intent(out)         :: do_copy            !< Flag if moment must be copied
       character(len=1),intent(in)  :: do_gpu_measurements  !< Measurements (Y/N) with CUDA
@@ -90,6 +92,15 @@ contains
             return
          end if
       end if
+
+      ! GPU skyrmion number is sampled outside the Fortran measurement routine,
+      ! but needs the same state-copy trigger as other GPU observables.
+      if (skyno=='Y' .or. skyno=='T') then
+         if (mod(sstep-1,skyno_step)==0) then
+            do_copy = 1
+            return
+         endif
+      endif
 
       ! If not returned yet, don't copy
       do_copy = 0
@@ -239,7 +250,7 @@ contains
    !> Print remaining buffered measurements if simulation ends before all data has been written.
    !-----------------------------------------------------------------------------
    subroutine flush_measurements(Natom,Mensemble,NT,NA,N1,N2,N3,simid,mstep,emom,   &
-      mmom,Nchmax,atype,real_time_measure,mcnstep,ind_list_full,do_mom_legacy,mode)
+      mmom,Nchmax,atype,real_time_measure,mcnstep,ind_list_full,do_mom_legacy,mode,gpu_measurements)
 
       use prn_fields,       only : flush_prn_fields
       use prn_SpinIce,      only : flush_vertices
@@ -271,6 +282,7 @@ contains
       character(len=8), intent(in) :: simid             !< Name of simulation
       character(len=1), intent(in) :: do_mom_legacy      !< Flag to print/read moments in legacy output
       character(len=1), intent(in) :: real_time_measure !< Measurements displayed in real time
+      character(len=1), intent(in), optional :: gpu_measurements
 
       ! Flush the microwave field measurements
       call flush_mwf_fields(Natom,real_time_measure,simid)
@@ -281,7 +293,7 @@ contains
       call flush_vertices(Natom,mcnstep,Mensemble,simid)
       ! Flush averages, cumulants and autocorrelation
       call flush_averages(NT,NA,N1,N2,N3,mstep,Natom,Nchmax,Mensemble,atype,mmom,emom,&
-         simid,real_time_measure,mode)
+         simid,real_time_measure,mode,gpu_measurements)
       ! Flush thermal and effective fields
       call flush_prn_fields(Natom,Mensemble,simid,real_time_measure)
       ! Flush the polarization measurements

@@ -23,7 +23,8 @@
 #endif
 
 // Measurement class methods
-MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmom, real* _beff, std::size_t NM,
+MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmom, real* _beff,
+                                           real* _thermalField, std::size_t NM,
                                            std::size_t _step, MeasurementType _type) {
    step = _step;
    type = _type;
@@ -36,7 +37,7 @@ MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmo
       std::copy_n(_emom, NM * 3, emom);
       std::copy_n(_mmom, NM, mmom);
 
-      if(type==MeasurementType::Rest){
+      if(_beff != nullptr){
          beff = new fortran_real[NM * 3];
          std::copy_n(_beff, NM * 3, beff);
       }
@@ -44,8 +45,15 @@ MeasurementQueue::Measurement::Measurement(real* _emomM, real* _emom, real* _mmo
          beff = nullptr;
       }
 
+      if(_thermalField != nullptr) {
+         thermalField = new fortran_real[NM * 3];
+         std::copy_n(_thermalField, NM * 3, thermalField);
+      } else {
+         thermalField = nullptr;
+      }
+
    } else {
-      emomM = emom = mmom = beff = nullptr;
+      emomM = emom = mmom = beff = thermalField = nullptr;
    }
 }
 
@@ -62,6 +70,7 @@ MeasurementQueue::Measurement::~Measurement() {
    if(beff != nullptr) {
       delete[] beff;
    }
+   if(thermalField != nullptr) delete[] thermalField;
 }
 
 // MeasurementQueue class methods
@@ -150,7 +159,8 @@ void MeasurementQueue::processMomentMeasurement(Measurement* m)
    const fortran_real* emom  = (m->emom)  ? m->emom  : FortranData::emom;
    const fortran_real* mmom  = (m->mmom)  ? m->mmom  : FortranData::mmom;
 
-   call_fortran_measure_moment(emomM, emom, mmom, m->step);
+   const fortran_real* beff = (m->beff) ? m->beff : FortranData::beff;
+   call_fortran_measure_moment(emomM, emom, mmom, beff, m->thermalField, m->step);
 }
 
 void MeasurementQueue::processRestMeasurement(Measurement* m)
@@ -160,7 +170,7 @@ void MeasurementQueue::processRestMeasurement(Measurement* m)
    const fortran_real* mmom  = (m->mmom)  ? m->mmom  : FortranData::mmom;
    const fortran_real* beff  = (m->beff)  ? m->beff  : FortranData::beff;
 
-   call_fortran_measure_rest(emomM, emom, mmom, beff, m->step);
+   call_fortran_measure_rest(emomM, emom, mmom, beff, m->thermalField, m->step);
 }
 
 void MeasurementQueue::processCorrelationsMeasurement(Measurement* m)
@@ -227,7 +237,7 @@ MeasurementQueue::~MeasurementQueue() {
    if(!finishMeasurements) {
       std::fprintf(stderr, "MeasurementQueue::finish() not called!\n");
    }
-   finishProcessThread();
+   finish();
 }
 
 // Test if empty
@@ -240,7 +250,7 @@ bool MeasurementQueue::empty() {
 
 // Push a measurement with data to the queue
 void MeasurementQueue::push(std::size_t mstep) {
-   push(mstep, nullptr, nullptr, nullptr, nullptr, 0, MeasurementType::Moment);
+   push(mstep, nullptr, nullptr, nullptr, nullptr, nullptr, 0, MeasurementType::Moment);
 }
 
 void MeasurementQueue::push(std::size_t mstep, real* emomM,
@@ -248,13 +258,14 @@ void MeasurementQueue::push(std::size_t mstep, real* emomM,
                             real* mmom,
                             std::size_t NM)
 {
-   push(mstep, emomM, emom, mmom, nullptr, NM, MeasurementType::Moment);
+   push(mstep, emomM, emom, mmom, nullptr, nullptr, NM, MeasurementType::Moment);
 }
 void MeasurementQueue::push(std::size_t mstep,
                             real* emomM,
                             real* emom,
                             real* mmom,
                             real* beff,
+                            real* thermalField,
                             std::size_t NM,
                             MeasurementType type) {
    // Finishing?
@@ -266,7 +277,7 @@ void MeasurementQueue::push(std::size_t mstep,
    // Initial push?
    if(!processThreadStarted) {
       // Push measurement to queue
-      q.push(new Measurement(emomM, emom, mmom, beff, NM, mstep, type));
+      q.push(new Measurement(emomM, emom, mmom, beff, thermalField, NM, mstep, type));
 
       // Start process thread
       startProcessThread();
@@ -275,7 +286,7 @@ void MeasurementQueue::push(std::size_t mstep,
       pthread_mutex_lock(&mutex);
 
       // Push measurement to queue
-      q.push(new Measurement(emomM, emom, mmom, beff, NM, mstep, type));
+      q.push(new Measurement(emomM, emom, mmom, beff, thermalField, NM, mstep, type));
 
       // Signal condition change if thread started
       if(processThreadStarted) {
@@ -290,7 +301,13 @@ void MeasurementQueue::push(std::size_t mstep,
 // Finish
 void MeasurementQueue::finish() {
    if(finishMeasurements) {
-      std::fprintf(stderr, "MeasurementQueue::finish() called multiple times!\n");
+      return;
    }
-   finishProcessThread();
+   if(processThreadStarted) {
+      finishProcessThread();
+   } else {
+      // Mark an unused queue as finished too, so its destructor is clean and
+      // any accidental late push is still diagnosed.
+      finishMeasurements = true;
+   }
 }

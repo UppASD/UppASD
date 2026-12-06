@@ -1,4 +1,5 @@
 #include "gpuDipoleConvolution.hpp"
+#include "gpuTestHooks.hpp"
 
 #include "gpuFftWrapper.hpp"
 #include "real_type.h"
@@ -728,6 +729,9 @@ void GpuDipoleConvolution::uploadRealKernelAndAliasSpectrum(
    const std::vector<double>& real_kernel, const std::vector<std::complex<double>>& reciprocal_alias_spectrum,
    bool validate_physics) {
    if(!initiated) throw std::runtime_error("GPU dipole kernel upload requested before plan initialization");
+   if(kernel_ready || !kernel_plan_created) {
+      throw std::runtime_error("GPU dipole kernel rebuild requested after setup staging was released; re-initiate before rebuilding");
+   }
    const std::size_t expected = layout.fft_cells * layout.kernel_batches;
    const std::size_t expected_alias = layout.spectral_cells * layout.kernel_batches;
    if(real_kernel.size() != expected) throw std::runtime_error("complete host tensor does not match GPU kernel layout");
@@ -799,6 +803,9 @@ void GpuDipoleConvolution::uploadRealKernelAndAliasSpectrum(
       }
       kernel_real.Free();
       kernel_real_allocated = false;
+      GPUFFT_DESTROY(kernel_plan);
+      kernel_plan = {};
+      kernel_plan_created = false;
       if(alias_allocated) {
          alias_device.Free();
          alias_allocated = false;
@@ -969,7 +976,7 @@ void GpuDipoleConvolution::accumulateEnergy(GpuTensor<real, 2>& energyM, std::si
    if(stopwatch) stopwatch->add("energy reduction");
    // Acceptance-only trace seam.  Normal field evaluation never enters this
    // branch and therefore remains free of host synchronization.
-   if(std::getenv("UPPASD_GPU_TEST_TRACE_DIP_ENERGY")) {
+   if(gpuTestHooks().traceDipEnergy) {
       if(GPU_STREAM_SYNC(stream) != GPU_SUCCESS)
          throw std::runtime_error("GPU dipole energy trace synchronization failed");
       std::vector<real> trace(desc.ensembles * 7);

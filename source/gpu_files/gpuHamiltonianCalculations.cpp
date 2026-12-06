@@ -2,6 +2,7 @@
 #include "c_headers.hpp"
 #include "gpuHamiltonianDeviceOps.hpp"
 #include "gpuHamiltonianCalculations.hpp"
+#include "gpuTestHooks.hpp"
 #include "dipoleOpenKernel.hpp"
 #include "tensor.hpp"
 #include "real_type.h"
@@ -67,19 +68,19 @@ public:
       unsigned int mySize = size[rsite];
       if(site < NH) {  // to avoid calculating the same ncoup in case of reduced Hamiltonian too many times
          for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize) {
+            if(i < mySize && myPos[i * N] != 0) {
                myPos[i * N]--;
             } else {
-               myCoup[i * NH] = (real)0.0;
-               myPos[i * N] = 0;
+               myPos[i * N] = N;
+               if(i >= mySize) myCoup[i * NH] = (real)0.0;
             }
          }
       } else {
          for(unsigned int i = 0; i < mnn; i++) {
-            if(i < mySize) {
+            if(i < mySize && myPos[i * N] != 0) {
                myPos[i * N]--;
             } else {
-               myPos[i * N] = 0;
+               myPos[i * N] = N;
             }
          }
       }
@@ -141,20 +142,21 @@ public:
       unsigned int rsite = aham[site] - 1;
       if(site < NH) {
          for(unsigned int k = 0; k < mnn; k++) {
-            if(pos[site * mnn + k] != 0) {
+            if(k < size[rsite] && pos[site * mnn + k] != 0) {
                pos[site * mnn + k]--;
             } else {
-               pos[site * mnn + k] = 0;
-
-               tensor_ind(0, 0, k, rsite) = {};
-               tensor_ind(0, 1, k, rsite) = {};
-               tensor_ind(0, 2, k, rsite) = {};
-               tensor_ind(1, 0, k, rsite) = {};
-               tensor_ind(1, 1, k, rsite) = {};
-               tensor_ind(1, 2, k, rsite) = {};
-               tensor_ind(2, 0, k, rsite) = {};
-               tensor_ind(2, 1, k, rsite) = {};
-               tensor_ind(2, 2, k, rsite) = {};
+               pos[site * mnn + k] = N;
+               if(k >= size[rsite]) {
+                  tensor_ind(0, 0, k, rsite) = {};
+                  tensor_ind(0, 1, k, rsite) = {};
+                  tensor_ind(0, 2, k, rsite) = {};
+                  tensor_ind(1, 0, k, rsite) = {};
+                  tensor_ind(1, 1, k, rsite) = {};
+                  tensor_ind(1, 2, k, rsite) = {};
+                  tensor_ind(2, 0, k, rsite) = {};
+                  tensor_ind(2, 1, k, rsite) = {};
+                  tensor_ind(2, 2, k, rsite) = {};
+               }
             }
          }
       } else {
@@ -162,7 +164,7 @@ public:
             if(pos[site * mnn + k] != 0) {
                pos[site * mnn + k]--;
             } else {
-               pos[site * mnn + k] = 0;
+               pos[site * mnn + k] = N;
             }
          }
       }
@@ -198,9 +200,11 @@ private:
    const unsigned int* size;
    unsigned int* aham;
    unsigned int mnn;
+   bool couplingsArePerSite;
 
 public:
-   SetupNeighbourListDM(DMinteraction& dm, HamRed& redHam) {
+   SetupNeighbourListDM(DMinteraction& dm, HamRed& redHam, bool couplingsArePerSite)
+       : couplingsArePerSite(couplingsArePerSite) {
       coup = dm.interaction.data();
       size = dm.neighbourCount.data();
       pos = dm.neighbourPos.data();
@@ -211,25 +215,19 @@ public:
    __device__ void each(unsigned int site) {
       // Phil's
       unsigned int rsite = aham[site] - 1;
-      if(site < NH) {
-         for(unsigned int i = 0; i < mnn; i++) {
-            if(pos[site * mnn + i] != 0) {
-               pos[site * mnn + i]--;
-            } else {
-               pos[site * mnn + i] = 0;
-
-               // Dimension of the DM vector: (dim1,dim2,dim3)  <--> (3,mnn,N)
+      const unsigned int mySize = size[rsite];
+      for(unsigned int i = 0; i < mnn; i++) {
+         const bool positionPresent = pos[site * mnn + i] != 0;
+         const bool withinCouplingCount = couplingsArePerSite ? i < mySize : true;
+         if(withinCouplingCount && positionPresent) {
+            pos[site * mnn + i]--;
+         } else {
+            pos[site * mnn + i] = N;
+            if(couplingsArePerSite && site < NH) {
+               // In the unreduced layout every site's DM vectors are private.
                coup[0 + 3 * i + rsite * mnn * 3] = (real)0.0;
                coup[1 + 3 * i + rsite * mnn * 3] = (real)0.0;
                coup[2 + 3 * i + rsite * mnn * 3] = (real)0.0;
-            }
-         }
-      } else {
-         for(unsigned int i = 0; i < mnn; i++) {
-            if(pos[site * mnn + i] != 0) {
-               pos[site * mnn + i]--;
-            } else {
-               pos[site * mnn + i] = 0;
             }
          }
       }
@@ -288,6 +286,7 @@ public:
       if constexpr (HasTensor) {
          for(unsigned int i = 0; i < tensormnn; i++) {
             const unsigned int neighbor = tensorpos[site * tensormnn + i];
+            if(neighbor >= N) continue;
             const unsigned int offset = neighbor * 3;
             const unsigned int base = rsite + NH * (9 * i);
             const real Sx = my_emomM[offset + 0];
@@ -302,6 +301,7 @@ public:
          const unsigned int* __restrict__ site_pos = &pos[site];
          for(unsigned int i = 0; i < mnn; i++) {
             const unsigned int offset = site_pos[i * N] * 3;
+            if(site_pos[i * N] >= N) continue;
             const real c = site_coup[i * NH];
             x += c * my_emomM[offset + 0];
             y += c * my_emomM[offset + 1];
@@ -311,7 +311,9 @@ public:
 
       if constexpr (HasDM) {
          for(unsigned int i = 0; i < dmmnn; i++) {
-            const unsigned int offset = dmpos[site * dmmnn + i] * 3;
+            const unsigned int neighbor = dmpos[site * dmmnn + i];
+            if(neighbor >= N) continue;
+            const unsigned int offset = neighbor * 3;
             const auto dm_term = hamdev::dm_field(
                 hamdev::make_vec3(dmcoup[3 * i + rsite * dmmnn * 3],
                                   dmcoup[1 + 3 * i + rsite * dmmnn * 3],
@@ -387,7 +389,8 @@ public:
          // cubic against the Fortran calc_energy convention). Using -0.5 here yielded
          // exactly half the reference anisotropy energy.
          real anisotropy = (ax_en * Sx + ay_en * Sy + az_en * Sz) * (real)-1.0;
-         real external = ext_x * Sx + ext_y * Sy + ext_z * Sz;
+         // Zeeman energy follows the CPU Hamiltonian convention: E_Z = -B_ext . M.
+         real external = -(ext_x * Sx + ext_y * Sy + ext_z * Sz);
          sum_warp_energy(interaction);
          if constexpr (HasDM) sum_warp_energy(dm_energy);
          if constexpr (HasAniso) sum_warp_energy(anisotropy);
@@ -471,7 +474,7 @@ GpuHamiltonianCalculations::GpuHamiltonianCalculations() : parallel(Parallelizat
 
 GpuHamiltonianCalculations::~GpuHamiltonianCalculations() {
    convolution.release();
-   macroMoments.Free();
+   if(!macroMoments.empty()) macroMoments.Free();
 }
 
 bool GpuHamiltonianCalculations::canUseLatticeConvolution(const Flag Flags, const SimulationParameters SimParam,
@@ -519,7 +522,8 @@ bool GpuHamiltonianCalculations::canUseMultiscaleDipole(const Flag Flags, const 
    return false;
 }
 
-bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationParameters SimParam, deviceHamiltonian& gpuHamiltonian) {
+bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationParameters SimParam,
+                                          deviceHamiltonian& gpuHamiltonian, bool is_mc) {
    N = SimParam.N;   // Number of atoms
    NH = SimParam.NH;    // Number of reduced atoms
    mnn = SimParam.mnn;
@@ -534,7 +538,7 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
    dipoleConvolution.release();
    dipoleStopwatch.reset();
    macroCellIndex = nullptr;
-   macroMoments.Free();
+   if(!macroMoments.empty()) macroMoments.Free();
    numMacro = 0;
    refreshMacroMoments = false;
    const bool gpuDipoleRequested = FortranData::gpu_dipole_mode && *FortranData::gpu_dipole_mode != 0;
@@ -798,6 +802,19 @@ bool GpuHamiltonianCalculations::initiate(const Flag Flags, const SimulationPara
       }
       gpuHamiltonian.neighbourListsPrepared = true;
 
+      if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
+         (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution) &&
+         !gpuTestHooks().retainConvolutionMemory) {
+         GPU_STREAM_SYNC(parallel.getWorkStream());
+         gpuHamiltonian.nlist.Free();
+         gpuHamiltonian.nlistsize.Free();
+         gpuHamiltonian.j_tensor.Free();
+         ex = Exchange{};
+         dm = DMinteraction{};
+         tenEx = TensorialExchange{};
+         gpuHamiltonian.neighbourListsPrepared = false;
+      }
+
       // Flag
       initiated = true;
       return true;
@@ -838,7 +855,7 @@ else{
          return false;
       }
       if(!gpuHamiltonian.neighbourListsPrepared) {
-         parallel.gpuSiteCall(SetupNeighbourListDM(dm, redHam));
+         parallel.gpuSiteCall(SetupNeighbourListDM(dm, redHam, SimParam.N == SimParam.NH));
       }
    }
 
@@ -878,6 +895,22 @@ else{
 
    gpuHamiltonian.neighbourListsPrepared = true;
 
+   if(!is_mc && backend.exchange == GpuHamiltonianBackend::LatticeConvolution &&
+      (!do_dm || backend.dmi == GpuHamiltonianBackend::LatticeConvolution) &&
+      !gpuTestHooks().retainConvolutionMemory) {
+      GPU_STREAM_SYNC(parallel.getWorkStream());
+      gpuHamiltonian.nlist.Free();
+      gpuHamiltonian.nlistsize.Free();
+      gpuHamiltonian.ncoup.Free();
+      gpuHamiltonian.dmlist.Free();
+      gpuHamiltonian.dmlistsize.Free();
+      gpuHamiltonian.dmvect.Free();
+      ex = Exchange{};
+      dm = DMinteraction{};
+      tenEx = TensorialExchange{};
+      gpuHamiltonian.neighbourListsPrepared = false;
+   }
+
    // Flag
    initiated = true;
    return true;
@@ -885,7 +918,7 @@ else{
 }
 
 void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergies& gpuEnergies,
-                                        bool measure, bool includeAnisotropy) {
+                                        bool measure, bool includeAnisotropy, bool forceSparse) {
    // CV6.1: keep macro blocks coherent with the current device moments.  This
    // runs before any future macro-grid dipole field evaluation and is harmless
    // while the FFT backend remains disabled.
@@ -920,7 +953,7 @@ void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergie
    // separated (col 0 carries the combined bilinear energy, col 2 stays 0); the
    // total (col 5) is still correct. Run such systems as do_jtensor=1 for a
    // matching per-column split.
-   if(backend.convolution_ready && backend.convolution_kernel_ready) {
+   if(backend.convolution_ready && backend.convolution_kernel_ready && !forceSparse) {
       GpuLatticeConvolutionAnisotropy anis{};
       if(do_aniso != 0) {
          anis.kaniso = aniso.kaniso.data();
@@ -941,6 +974,17 @@ void GpuHamiltonianCalculations::heisge(deviceLattice& gpuLattice, deviceEnergie
       addPeriodicDipole();
       return;
    }
+
+   // The sparse fallback uses these buffers in device kernels.  Refuse an
+   // accidental launch after an SD convolution-only setup has released them.
+   if(do_j_tensor) {
+      if(tenEx.tensor.empty() || tenEx.neighbourCount.empty() || tenEx.neighbourPos.empty())
+         throw std::runtime_error("sparse tensor Hamiltonian launch requested without device neighbour data");
+   } else if(ex.coupling.empty() || ex.neighbourCount.empty() || ex.neighbourPos.empty()) {
+      throw std::runtime_error("sparse exchange Hamiltonian launch requested without device neighbour data");
+   }
+   if(do_dm && (dm.interaction.empty() || dm.neighbourCount.empty() || dm.neighbourPos.empty()))
+      throw std::runtime_error("sparse DMI launch requested without device neighbour data");
 
    if(measure){
       //gpuEnergies.totalM.zeros();

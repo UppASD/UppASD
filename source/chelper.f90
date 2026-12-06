@@ -210,9 +210,72 @@ module Chelper
       fortran_moment_update,fortran_flush_measurements,FortranData_Initiate,        &
       fortran_calc_simulation_status_variables, fortran_print_measurables,          &
       fortran_print_correlations, fortran_measure_correlations,                     &
-      fortran_measure_rest, fortran_do_correlations
+      fortran_measure_rest, fortran_do_correlations, fortran_validate_gpu_measurement_outputs, &
+      fortran_gpu_thermal_snapshot_requested
 
 contains
+
+   ! Reject Hamiltonian terms which are currently omitted by GPU field/energy
+   ! kernels. Called by the common GPU initializer for both SD and MC paths.
+   subroutine fortran_validate_gpu_hamiltonian() bind(C, name="fortran_validate_gpu_hamiltonian")
+      implicit none
+      character(len=24), dimension(11) :: term_name
+      logical, dimension(11) :: term_enabled
+      character(len=256) :: refusal_list
+      integer :: i
+
+      ! Keep these entries aligned with the do_* fields audited in
+      ! tests/gpu_regression/test_gpu_refusal_audit.py. GPU-supported flags are
+      ! explicitly allowlisted there; all remaining CPU Hamiltonian terms are
+      ! refused here before GPU setup.
+      term_name = [character(len=24) :: 'PD', 'BQ', 'BIQDM', 'SA', 'CHIRALITY', &
+         'RING', 'FOURX', 'LEGACY_DIP', 'CPU_EWALD', 'LSF', 'INDUCED_MOMENTS']
+      term_enabled = [ham_inp%do_pd==1, ham_inp%do_bq==1, ham_inp%do_biqdm==1, &
+         ham_inp%do_sa==1, ham_inp%do_chir==1, ham_inp%do_ring==1, &
+         ham_inp%do_fourx==1, ham_inp%do_dip>0, ham_inp%do_ewald=='Y', &
+         do_lsf=='Y', ind_mom_flag=='Y']
+      refusal_list=''
+      do i=1,size(term_name)
+         if (term_enabled(i)) then
+            if (len_trim(refusal_list)>0) refusal_list=trim(refusal_list)//', '
+            refusal_list=trim(refusal_list)//trim(term_name(i))
+         endif
+      enddo
+      if (len_trim(refusal_list)>0) then
+         write(*,'(1x,3a)') 'ERROR: GPU runs do not support active Hamiltonian terms: ', &
+            trim(refusal_list), '.'
+         error stop 'Unsupported Hamiltonian term requested on GPU'
+      endif
+   end subroutine fortran_validate_gpu_hamiltonian
+
+   ! Thermal-field and internal-field files still use arrays not fully
+   ! represented in every GPU backend. Refuse them for every GPU mode; total
+   ! field, torque, and Larmor outputs use per-step GPU snapshots instead.
+   subroutine fortran_validate_gpu_measurement_outputs() bind(C, name="fortran_validate_gpu_measurement_outputs")
+      use prn_fields, only : do_thermfield, do_prn_binteff
+      implicit none
+
+      if (do_gpu/='Y') return
+      if (do_thermfield=='Y') then
+         write(*,'(a)') 'ERROR: GPU runs do not support do_thermfield output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+      if (do_prn_binteff=='Y') then
+         write(*,'(a)') 'ERROR: GPU runs do not support do_prn_binteff output.'
+         error stop 'Unsupported GPU field-derived measurement output'
+      endif
+   end subroutine fortran_validate_gpu_measurement_outputs
+
+   subroutine fortran_gpu_thermal_snapshot_requested(snapshot_requested) &
+         bind(C, name="fortran_gpu_thermal_snapshot_requested")
+      use prn_fields, only : do_prn_beff, do_prn_torques, do_larmor_loc, do_larmor_dos
+      implicit none
+      integer(c_int), intent(out) :: snapshot_requested
+
+      snapshot_requested=0
+      if (do_prn_beff=='Y' .or. do_prn_torques=='Y' .or. &
+            do_larmor_loc=='Y' .or. do_larmor_dos=='Y') snapshot_requested=1
+   end subroutine fortran_gpu_thermal_snapshot_requested
 
    subroutine array_test(A,B,arr)
       implicit none
@@ -294,12 +357,13 @@ contains
 
 
    ! Measurements with pre-set parameters
-   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_mstep) &
+   subroutine fortran_measure_moment(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field, ext_mstep) &
          bind(C, name="fortran_measure_moment")
       implicit none
-      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom
+      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field
       integer(c_int), intent(in) :: ext_mstep
-      real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:)
+      real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:), f_beff(:,:,:)
+      real(c_double), pointer :: f_thermal_field(:,:,:)
       real(dblprec) ::  totene, totenergy 
 
       integer :: cgk_flag
@@ -307,12 +371,18 @@ contains
       call c_f_pointer(ext_emomM, f_emomM, [3, Natom, Mensemble])
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
+      call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
+      if (c_associated(ext_thermal_field)) then
+         call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      else
+         f_thermal_field => thermal_field
+      endif
       
       call measure(Natom,Mensemble,NT,NA,nHam,N1,N2,N3,simid,ext_mstep,f_emom,    &
          f_emomM,f_mmom,Nchmax,do_ralloy,Natom_full,asite_ch,achem_ch,atype,    &
          plotenergy,Temp,1.0_dblprec,0.0_dblprec,real_time_measure,delta_t,logsamp,             &
-         ham%max_no_neigh,ham%nlist,ham%ncoup,ham%nlistsize,ham%aham,thermal_field, &
-         beff,beff1,beff3,coord,ham%ind_list_full,ham%ind_nlistsize,ham%ind_nlist,  &
+         ham%max_no_neigh,ham%nlist,ham%ncoup,ham%nlistsize,ham%aham,f_thermal_field, &
+         f_beff,beff1,beff3,coord,ham%ind_list_full,ham%ind_nlistsize,ham%ind_nlist,  &
          ham%max_no_neigh_ind,ham%sus_ind,do_mom_legacy,mode)
 
       ! GPU measurements own the energy reduction and totenergy writer.  In that
@@ -339,26 +409,41 @@ contains
    end subroutine fortran_measure_moment
 
       ! Measurements not implemeted or not planned to be implementedon GPU
-   subroutine fortran_measure_rest(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_mstep) &
+   subroutine fortran_measure_rest(ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field, ext_mstep) &
          bind(C, name="fortran_measure_rest")
       use Math_functions, only : f_logstep
       use prn_trajectories, only : print_trajectories
       use Polarization,     only : print_pol
       use prn_fields,       only : print_fields
+      use prn_averages,     only : print_projected_averages
       use Temperature
 
       implicit none
-      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff
+      type(c_ptr), value :: ext_emomM, ext_emom, ext_mmom, ext_beff, ext_thermal_field
       integer(c_int), intent(in) :: ext_mstep
       real(c_double), pointer :: f_emomM(:,:,:), f_emom(:,:,:), f_mmom(:,:), f_beff(:,:,:)
+      real(c_double), pointer :: f_thermal_field(:,:,:)
 
       integer :: sstep
       call c_f_pointer(ext_emomM, f_emomM, [3, Natom, Mensemble])
       call c_f_pointer(ext_emom, f_emom, [3, Natom, Mensemble])
       call c_f_pointer(ext_mmom, f_mmom, [Natom, Mensemble])
       call c_f_pointer(ext_beff, f_beff, [3, Natom, Mensemble])
+      if (c_associated(ext_thermal_field)) then
+         call c_f_pointer(ext_thermal_field, f_thermal_field, [3, Natom, Mensemble])
+      else
+         f_thermal_field => thermal_field
+      endif
 
       sstep = f_logstep(ext_mstep,logsamp)
+
+      ! Projected measurements are accumulated on the host from the same
+      ! snapshot used by the rest of the Fortran GPU measurement callback.
+      if (do_gpu_measurements=='Y') then
+         call print_projected_averages(NA,NT,N1,N2,N3,Natom,ext_mstep,sstep,Nchmax, &
+            Mensemble,do_ralloy,Natom_full,atype,achem_ch,asite_ch,f_emomM,Temp, &
+            delta_t,real_time_measure,simid)
+      endif
 
       ! Sample spin temperature
       if (do_spintemp=='Y') then
@@ -388,20 +473,65 @@ contains
       !   endif
       !end if
 
-      !call print_fields(ext_mstep,sstep,Natom,Mensemble,simid,real_time_measure,delta_t,&
-      !   ext_beff,thermal_field,beff1,beff3,ext_emom)
+      ! GPU measurements use this reduced Fortran callback for outputs which
+      ! remain on the host.  Field output must consume the field snapshot passed
+      ! by the measurement queue rather than the mutable global host buffer.
+      call print_fields(ext_mstep,sstep,Natom,Mensemble,simid,real_time_measure,delta_t,&
+         f_beff,f_thermal_field,beff1,beff3,f_emom)
 
    end subroutine fortran_measure_rest
 
 
    ! Do measurements with pre-set parameters
    subroutine fortran_do_measurements(cmstep, do_copy) bind(C, name="fortran_do_measurements")
+      use Math_functions, only : f_logstep
+      use prn_fields, only : do_prn_beff, beff_step, do_prn_torques, torques_step, &
+         do_larmor_loc, do_larmor_dos, larm_step
+      use Polarization, only : do_pol, pol_step
       implicit none
       integer(c_int), intent(in) :: cmstep !< Current simulation step
       integer(c_int), intent(out) :: do_copy !< Flag if copy or not
+      integer :: sstep
 
       call do_measurements(cmstep,do_avrg,do_tottraj,avrg_step,ntraj,tottraj_step,  &
-           traj_step,do_cumu,cumu_step,logsamp,do_copy,do_gpu_measurements)
+           traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
+      ! Projected averages/cumulants are host-computed in fortran_measure_rest,
+      ! so include their independent sampling cadences in the queued snapshot.
+      if (do_copy==0 .and. do_avrg=='Y' .and. &
+            (do_proj_avrg=='Y'.or.do_proj_avrg=='A'.or.do_projch_avrg=='Y')) then
+         if (avrg_step>0) then
+            sstep=f_logstep(cmstep,logsamp)
+            if (mod(sstep-1,avrg_step)==0) do_copy=1
+         endif
+      endif
+      if (do_copy==0 .and. do_cumu_proj=='Y') then
+         if (cumu_step>0) then
+            sstep=f_logstep(cmstep,logsamp)
+            if (mod(sstep,cumu_step)==0) do_copy=1
+         endif
+      endif
+      ! Field output has an independent cadence. Include it in the snapshot
+      ! decision so the queued Fortran writer never falls back to the stale
+      ! host FortranData::beff buffer when fields are the only requested output.
+      if (do_copy==0 .and. do_prn_beff=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,beff_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_spintemp=='Y') then
+         if (mod(cmstep,spintemp_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_prn_torques=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,torques_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. (do_larmor_loc=='Y'.or.do_larmor_dos=='Y')) then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,larm_step)==0) do_copy=1
+      endif
+      if (do_copy==0 .and. do_pol=='Y') then
+         sstep = f_logstep(cmstep,logsamp)
+         if (mod(sstep-1,pol_step)==0) do_copy=1
+      endif
    end subroutine fortran_do_measurements
 
    !---------------------------------------------------------------------
@@ -452,7 +582,7 @@ contains
       implicit none
       integer(c_int), intent(in) :: cmstep !< Current simulation stepfind_rmid(rmid,coord,Natom)
       call flush_measurements(Natom,Mensemble,NT,NA,N1,N2,N3,simid,cmstep,emom,mmom,&
-         Nchmax,atype,real_time_measure,mcnstep,ham%ind_list_full,do_mom_legacy,mode)
+         Nchmax,atype,real_time_measure,mcnstep,ham%ind_list_full,do_mom_legacy,mode,do_gpu_measurements)
    end subroutine fortran_flush_measurements
 
       ! print GPU calculated correlations

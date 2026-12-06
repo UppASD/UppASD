@@ -6,6 +6,7 @@
 #include "gpuHamiltonianCalculations.hpp"
 #include "gpuMomentUpdater.hpp"
 #include "gpuSimulation.hpp"
+#include "gpuTestHooks.hpp"
 #include "gpuStructures.hpp"
 #include "gpuStructures.hpp"
 #include "fortranData.hpp"
@@ -22,8 +23,29 @@
 
 #include "gpu_wrappers.h"
 #include "gpuCorrelations.hpp"
+#include <cstdlib>
 
 using ParallelizationHelper = GpuParallelizationHelper;
+
+namespace {
+constexpr std::uint64_t MeasurementThermalSeedOffset = 0x9E3779B97F4A7C15ULL;
+
+void reportTestDeviceMemory(const char* stage) {
+   if(!gpuTestHooks().memSnapshot) return;
+   GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
+   GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
+   std::size_t free_bytes = 0, total_bytes = 0;
+   const auto status = GPU_MEM_GET_INFO(&free_bytes, &total_bytes);
+   if(status == GPU_SUCCESS) {
+      std::printf("GPU_MEM_SNAPSHOT %s free=%zu total=%zu used=%zu\n", stage, free_bytes,
+                  total_bytes, total_bytes - free_bytes);
+      TensorMemoryTracker::print_device_inventory(stage);
+   } else {
+      std::printf("GPU_MEM_SNAPSHOT %s failed=%s\n", stage, GPU_GET_ERROR_STRING(status));
+   }
+}
+
+}
 
 GpuSimulation::GpuSDSimulation::GpuSDSimulation() {
    // isInitiatedSD = false;
@@ -219,8 +241,6 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    GpuMomentUpdater momUpdater(gpuSim.gpuLattice, gpuSim.SimParam.mompar, gpuSim.SimParam.initexc);
    //Queue
    MeasurementQueue mqueue;
-   // Measurement
-   const auto measurement = MeasurementFactory::create(gpuSim.gpuLattice, gpuSim.cpuLattice, gpuSim.gpuEnergies, mqueue, gpuSim.Flags.do_jtensor);
    //CPU residing measurements
    //CpuRestMeasurement cpuMeas(gpuSim.gpuLattice.emomM, gpuSim.gpuLattice.emom, gpuSim.gpuLattice.mmom, 
    //                gpuSim.gpuLattice.beff, gpuSim.cpuLattice.emomM, gpuSim.cpuLattice.emom,
@@ -230,14 +250,33 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
             gpuSim.Flags, gpuSim.SimParam, gpuSim.cpuCorrelations, mqueue);
 
    // Initiate integrator and Hamiltonian
-   if(!integrator.initiate(gpuSim.SimParam)) {  // TODO
+   const bool disableTestSeedOffset = gpuTestHooks().disablePhaseSeedOffset;
+   const auto phaseSeedOffset = disableTestSeedOffset ? 0ULL : MeasurementThermalSeedOffset;
+   if(!integrator.initiate(gpuSim.SimParam, phaseSeedOffset)) {  // TODO
       std::fprintf(stderr, "GpuSDSimulation: integrator failed to initiate!\n");
       return;
    }
 
+   // Measurement snapshots include the integrator's stochastic field so
+   // Fortran field outputs see the same thermal realization as the GPU step.
+   const auto measurement = MeasurementFactory::create(gpuSim.gpuLattice, gpuSim.cpuLattice,
+      gpuSim.gpuEnergies, mqueue, gpuSim.Flags.do_jtensor, &integrator.thermalField());
+
    if(!hamCalc.initiate(gpuSim.Flags, gpuSim.SimParam, gpuSim.gpuHamiltonian)) {  // TODO
       std::fprintf(stderr, "GpuSDSimulation: Hamiltonian failed to initiate!\n");
       return;
+   }
+
+   // Exercise the post-release sparse-launch guard from the GPU regression.
+   // This is intentionally opt-in and runs before the normal SD loop.
+   if(gpuTestHooks().forceSparseFallback) {
+      hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, false, true, true);
+   }
+   if(gpuTestHooks().reportDmiLayout) {
+      std::printf("GPU_TEST_DMI_LAYOUT N=%zu NH=%zu do_reduced=%c BC=%c%c%c\n",
+                  gpuSim.SimParam.N, gpuSim.SimParam.NH, gpuSim.SimParam.NH < gpuSim.SimParam.N ? 'Y' : 'N',
+                  gpuSim.SimParam.BC1,
+                  gpuSim.SimParam.BC2, gpuSim.SimParam.BC3);
    }
 
    // TEMPORARY PRINTING
@@ -255,6 +294,8 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
 
    // Initiate constants for integrator
    integrator.initiateConstants(gpuSim.SimParam, gpuSim.cpuLattice.temperature);
+
+   reportTestDeviceMemory("after_setup");
 
    // Timing
    stopwatch.add("initiate");
@@ -312,6 +353,8 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
          std::_Exit(EXIT_FAILURE);
       }
 
+      if(mstep == rstep + 1) reportTestDeviceMemory("after_first_step");
+
 
    }  // End loop over simulation steps
 
@@ -331,10 +374,9 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getWorkStream());
    GPU_STREAM_SYNC(ParallelizationHelperInstance.getCopyStream());
 
-   mqueue.finish();
-
-   // Print remaining measurements
-   measurement->flushMeasurements(rstep + nstep + 1);  // TODO
+   // Finalization drains the copy/work streams, finishes queued Fortran
+   // callbacks, and flushes the selected measurement backend.
+   measurement->finalize(rstep + nstep + 1);
    correlation->flushCorrelations(gpuSim.cpuCorrelations, rstep + nstep + 1); 
    
    // Transfer GPU sample count back to Fortran for averaging. Only when the

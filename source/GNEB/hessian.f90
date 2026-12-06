@@ -41,6 +41,7 @@ contains
       emom)
 
       use HamiltonianActions, only : effective_field
+      use macrocells, only : refresh_macro_mom_if_needed
 
       implicit none
 
@@ -97,7 +98,7 @@ contains
       real(dblprec), dimension(3,Natom), intent(in)            :: eaniso   !< Unit anisotropy vector
       real(dblprec), dimension(2,Natom), intent(in)            :: kaniso   !< Anisotropy constant
       real(dblprec), dimension(3,Natom), intent(in)            :: emomsp   !< Spin configuation at the saddle point
-      real(dblprec), dimension(3,Num_macro,nim), intent(in)    :: emomM_macro    !< The full vector of the macrocell magnetic moment
+      real(dblprec), dimension(3,Num_macro,nim), intent(inout) :: emomM_macro    !< The full vector of the macrocell magnetic moment
       real(dblprec), dimension(3,max_no_dmneigh,nHam), intent(in) :: dm_vect !< Dzyaloshinskii-Moriya exchange vector
       real(dblprec), dimension(3,Natom,nim), intent(in)           :: external_field !< External magnetic field
       ! .. In/out variables
@@ -197,6 +198,7 @@ contains
          call timing(0,'Hamiltonian   ','ON')
          ! Calculate effective fields at the initial point
          beff(:,:,1)=0.0_dblprec
+         call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
          call effective_field(Natom,1,1,Natom,emomM(:,:,1:),mmom(:,1:), &
             external_field(:,:,1:),tef(:,:,1:),beff(:,:,1:),beff1(:,:,1:),beff2(:,:,1:),   &
             denergy,Num_macro,       &
@@ -218,6 +220,7 @@ contains
          call timing(0,'Hamiltonian   ','ON')
          ! Calculate effective fields at the final point
          beff(:,:,nim)=0.0_dblprec
+         call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
          call effective_field(Natom,1,1,Natom,emomM(:,:,nim:),mmom(:,nim:),     &
             external_field(:,:,nim:),tef(:,:,nim:),beff(:,:,nim:),beff1(:,:,nim:),beff2(:,:,nim:), &
             denergy,Num_macro,     &
@@ -239,6 +242,7 @@ contains
 
          call timing(0,'Hamiltonian   ','ON')
          ! Calculate effective fields at the saddle point
+         call refresh_macro_mom_if_needed(do_dip,Natom,nim,mmom,emom,emomM)
          call effective_field(Natom,1,1,Natom,emomM(:,:,1:),mmom(:,1:),&
             external_field(:,:,1:),tef(:,:,1:),beff(:,:,1:),beff1(:,:,1:),beff2(:,:,1:),  &
             denergy,Num_macro,      &

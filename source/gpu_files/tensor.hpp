@@ -9,12 +9,16 @@
 #include <iostream>
 #include <memory>
 #include <type_traits>
+#include <sstream>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
+#include "c_headers.hpp"
 #include "base.hpp"
 #include "gpu_wrappers.h"
 #include "memoryMeasurement.h"
+#include "real_type.h"
 
 
 #define TENSOR_STATIC_ASSERT_DIMENSION() \
@@ -198,6 +202,20 @@ public:
 
 
    void copy_sync(const GpuTensor<T, dim>& A);
+
+   template <typename U>
+      requires (std::is_same_v<T, cpu_complex> && std::is_same_v<U, gpu_complex>)
+   void copy_sync(const GpuTensor<U, dim>& A) {
+      // The complex representations have equal size; memcpy permits the
+      // less-aligned std::complex destination used by non-LUMI HIP builds.
+      static_assert(sizeof(T) == sizeof(U),
+                    "CPU and GPU complex values must have the same size for byte copy");
+      static_assert(alignof(T) <= alignof(U),
+                    "CPU complex values must not require stricter alignment than GPU values");
+      assert(same_extents(*this, A));
+      TensorDataMovementTracker::add_d2h(static_cast<size_t>(size()) * sizeof(U));
+      ASSERT_GPU(GPU_MEMCPY(data(), A.data(), size() * sizeof(U), GPU_MEMCPY_DEVICE_TO_HOST));
+   }
 
 
    // Tensor::copy_async(Tensor) is not supported since it is not an asynchronous operation
@@ -444,7 +462,10 @@ public:
    __host__ void Allocate(const Extents<dim>& ext) {
       IndexBase<T, dim>::SetExtents(ext);
       ASSERT_GPU(GPU_MALLOC(&data_, size() * sizeof(T)));
-      TensorMemoryTracker::add_device(static_cast<size_t>(size()) * sizeof(T));
+      std::ostringstream shape;
+      for(index_t d = 0; d < dim; ++d) shape << (d == 0 ? "" : "x") << extent(d);
+      TensorMemoryTracker::add_device_tensor(data_, static_cast<int64_t>(size() * sizeof(T)),
+                                             typeid(T).name(), shape.str());
    }
 
 
@@ -455,7 +476,7 @@ public:
 
 
    __host__ void Free() {
-      TensorMemoryTracker::remove_device(static_cast<size_t>(size()) * sizeof(T));
+      TensorMemoryTracker::remove_device_tensor(data_, static_cast<int64_t>(size() * sizeof(T)));
       IndexBase<T, dim>::SetExtents(Extents<dim>{});
       ASSERT_GPU(GPU_FREE(data_));
    }

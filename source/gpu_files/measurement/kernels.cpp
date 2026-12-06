@@ -75,7 +75,6 @@ __global__ void kernels::measurement::sumOverAtoms_partial(const GpuTensor<real,
         block_parts(blockIdx.x, i, k) = block_sum;
 }
 
-
 __global__ void kernels::measurement::sumOverAtoms_finalize(const GpuTensor<real, 3> block_parts,
                                                             uint nblocks,
                                                             GpuTensor<real, 2> emomMEnsembleSums)
@@ -527,14 +526,14 @@ __global__ void kernels::measurement::binderCumulantEnergy_finalize(
 // ============================================================================
 // grad_moments (first index contiguous; N ≫ M → set block.y=1 typically)
 // ============================================================================
-__global__ void kernels::measurement::grad_moments(const GpuTensor<real, 3> emomM,
+__global__ void kernels::measurement::grad_moments(const GpuTensor<real, 3> emom,
                                       const GpuTensor<real, 3> dxyz_vec,
                                       const GpuTensor<int, 2> dxyz_atom,
                                       const GpuTensor<int, 1> dxyz_list,
                                       GpuTensor<real, 4> grad_mom)
 {
-    const uint N  = static_cast<uint>(emomM.extent(1));
-    const uint M  = static_cast<uint>(emomM.extent(2));
+    const uint N  = static_cast<uint>(emom.extent(1));
+    const uint M  = static_cast<uint>(emom.extent(2));
     const uint i  = blockIdx.x * blockDim.x + threadIdx.x; // atom
     const uint kk = blockIdx.y * blockDim.y + threadIdx.y; // ensemble
 
@@ -557,9 +556,9 @@ __global__ void kernels::measurement::grad_moments(const GpuTensor<real, 3> emom
         const real dy = dxyz_vec(1, jn, i);
         const real dz = dxyz_vec(2, jn, i);
 
-        const real dmx = emomM(0, j, kk) - emomM(0, i, kk);
-        const real dmy = emomM(1, j, kk) - emomM(1, i, kk);
-        const real dmz = emomM(2, j, kk) - emomM(2, i, kk);
+        const real dmx = emom(0, j, kk) - emom(0, i, kk);
+        const real dmy = emom(1, j, kk) - emom(1, i, kk);
+        const real dmz = emom(2, j, kk) - emom(2, i, kk);
 
         if (fabs(dx) > real(1e-12)) { const real inv = real(1)/dx;
             grad_mom(0,0,i,kk) += dmx*inv; grad_mom(1,0,i,kk) += dmy*inv; grad_mom(2,0,i,kk) += dmz*inv; }
@@ -583,12 +582,12 @@ __global__ void kernels::measurement::grad_moments(const GpuTensor<real, 3> emom
 // pontryagin_no (brute-force): two-phase across (atom, ensemble)
 // Good for N ≫ M → use block=(256,1), grid=(ceil_div(N,256), M)
 // ============================================================================
-__global__ void kernels::measurement::pontryagin_no_partial(const GpuTensor<real, 3> emomM,
+__global__ void kernels::measurement::pontryagin_no_partial(const GpuTensor<real, 3> emom,
                                                const GpuTensor<real, 4> grad_mom,
                                                SumPart* __restrict__ block_parts)
 {
-    const uint N = static_cast<uint>(emomM.extent(1));
-    const uint M = static_cast<uint>(emomM.extent(2));
+    const uint N = static_cast<uint>(emom.extent(1));
+    const uint M = static_cast<uint>(emom.extent(2));
 
     const uint i = blockIdx.x * blockDim.x + threadIdx.x; // atom
     const uint k = blockIdx.y * blockDim.y + threadIdx.y; // ensemble (usually 1)
@@ -603,7 +602,7 @@ __global__ void kernels::measurement::pontryagin_no_partial(const GpuTensor<real
         const real cvec_z = grad_mom(0,0,i,k) * grad_mom(1,1,i,k)
                             - grad_mom(1,0,i,k) * grad_mom(0,1,i,k);
 
-        local = emomM(0,i,k)*cvec_x + emomM(1,i,k)*cvec_y + emomM(2,i,k)*cvec_z;
+        local = emom(0,i,k)*cvec_x + emom(1,i,k)*cvec_y + emom(2,i,k)*cvec_z;
     }
 
     extern __shared__ real s[];
@@ -619,7 +618,8 @@ __global__ void kernels::measurement::pontryagin_no_partial(const GpuTensor<real
 __global__ void kernels::measurement::pontryagin_no_finalize(const SumPart* __restrict__ block_parts,
                                                 uint nblocks_total,
                                                 uint ensembles,
-                                                uint sk_num_count,
+                                                uint NA,
+                                                SkyrmionNumberData& stats,
                                                 SkyrmionNumberData& d)
 {
     real sum = real(0);
@@ -633,10 +633,14 @@ __global__ void kernels::measurement::pontryagin_no_finalize(const SumPart* __re
     }
 
     if (threadIdx.x == 0) {
-        d.skyno = s[0] / (M_PI * static_cast<real>(ensembles));
-        const real prev = d.skyno_avg;
-        d.skyno_avg  = prev + (d.skyno - prev) / static_cast<real>(sk_num_count);
-        d.skyno_stdv += (d.skyno - prev) * (d.skyno - d.skyno_avg) / static_cast<real>(sk_num_count);
+        d.skyno = s[0] / (M_PI * static_cast<real>(ensembles) * static_cast<real>(NA));
+        ++stats.sample_count;
+        const real n = static_cast<real>(stats.sample_count);
+        const real delta = d.skyno - stats.skyno_avg;
+        stats.skyno_avg += delta / n;
+        stats.skyno_m2 += delta * (d.skyno - stats.skyno_avg);
+        d.skyno_avg = stats.skyno_avg;
+        d.skyno_stdv = stats.skyno_m2 / n;
     }
 }
 
@@ -742,8 +746,9 @@ __global__ void kernels::measurement::pontryagin_tri_partial(const GpuTensor<rea
 // Phase B: reduce partials, scale by (4π·M), update SkyrmionNumberData (Welford-like)
 __global__ void kernels::measurement::pontryagin_tri_finalize(const SumPart* __restrict__ block_parts,
                                                  uint nblocks_total,
+                                                 uint NA,
                                                  uint ensembles,
-                                                 uint sk_num_count,
+                                                 SkyrmionNumberData& stats,
                                                  SkyrmionNumberData& d)
 {
     real sum = real(0);
@@ -760,11 +765,14 @@ __global__ void kernels::measurement::pontryagin_tri_finalize(const SumPart* __r
 
     if (threadIdx.x == 0) {
         // Fortran: pontryagin_tri = thesum / (4*pi) / Mensemble
-        d.skyno = s[0] / (real(4) * real(M_PI) * static_cast<real>(ensembles));
-
-        const real prev = d.skyno_avg;
-        d.skyno_avg  = prev + (d.skyno - prev) / static_cast<real>(sk_num_count);
-        d.skyno_stdv += (d.skyno - prev) * (d.skyno - d.skyno_avg) / static_cast<real>(sk_num_count);
+        d.skyno = s[0] / (real(4) * real(M_PI) * static_cast<real>(ensembles) * static_cast<real>(NA));
+        ++stats.sample_count;
+        const real n = static_cast<real>(stats.sample_count);
+        const real delta = d.skyno - stats.skyno_avg;
+        stats.skyno_avg += delta / n;
+        stats.skyno_m2 += delta * (d.skyno - stats.skyno_avg);
+        d.skyno_avg = stats.skyno_avg;
+        d.skyno_stdv = stats.skyno_m2 / n;
     }
 }
 
@@ -892,54 +900,4 @@ __global__ void kernels::measurement::averageEnergy_final(const EnePart* __restr
     ene.std_pair      = sqrt(fmax(local2[TENSOR] - local[TENSOR]*local[TENSOR], real(0)))*fcinv;
     ene.std_total     = sqrt(fmax(local2[TOTAL] - local[TOTAL]*local[TOTAL], real(0)))*fcinv;
     ene.std_Dip       = sqrt(fmax(local2[DIP] - local[DIP]*local[DIP], real(0)))*fcinv;
-}
-
-// ============================================================================
-// Projected stuff
-// ============================================================================
-__global__ void kernels::measurement::sumOverAtomsProj_partial(const GpuTensor<real, 3> in_tensor,
-        GpuTensor<real, 3> block_parts)
-{
-    const uint N_atoms     = static_cast<uint>(in_tensor.extent(1));
-    const uint M_ensembles = static_cast<uint>(in_tensor.extent(2));
-
-    const uint q = blockIdx.y;      // 0..(3*M-1)
-    const uint i = q % 3u;          // component
-    const uint k = q / 3u;          // ensemble
-    if (k >= M_ensembles) return;
-
-    real local{};
-    for (uint j = blockIdx.x * blockDim.x + threadIdx.x; j < N_atoms; j += blockDim.x * gridDim.x)
-        local += in_tensor(i, j, k);
-
-
-    extern __shared__ real s[];
-    real block_sum = block_reduce_sum_1d(local, s);
-
-    if (threadIdx.x == 0)
-        block_parts(blockIdx.x, i, k) = block_sum;
-}
-
-
-__global__ void kernels::measurement::sumOverAtomsProj_finalize(const GpuTensor<real, 3> block_parts,
-                                                            uint nblocks,
-                                                            GpuTensor<real, 2> emomMEnsembleSums)
-{
-    const uint M_ensembles = static_cast<uint>(emomMEnsembleSums.extent(1));
-
-    const uint q = blockIdx.x;      // 0 .. (3*M_ensembles - 1)
-    const uint i = q % 3u;          // component
-    const uint k = q / 3u;          // ensemble
-    if (k >= M_ensembles) return;
-
-    extern __shared__ real s[];
-
-    real local = 0;
-    for (uint bid = threadIdx.x; bid < nblocks; bid += blockDim.x)
-        local += block_parts(bid, i, k);
-
-    real sum = block_reduce_sum_1d(local, s);
-
-    if (threadIdx.x == 0)
-        emomMEnsembleSums(i, k) = sum;
 }

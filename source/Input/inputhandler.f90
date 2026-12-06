@@ -720,6 +720,17 @@ contains
                read(ifile,*,iostat=i_err) ipTemp(1)
                if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
+            case('ip_nstep')
+               if (allocated(ipnstep)) then
+                  i_all=-product(shape(ipnstep))*kind(ipnstep)
+                  deallocate(ipnstep,stat=i_stat)
+                  call memocc(i_stat,i_all,'ipnstep','read_parameters')
+               endif
+               allocate(ipnstep(1),stat=i_stat)
+               call memocc(i_stat,product(shape(ipnstep))*kind(ipnstep),'ipnstep','read_parameters')
+               read(ifile,*,iostat=i_err) ipnstep(1)
+               if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+
             case('ip_hfield')
                read(ifile,*,iostat=i_err) iphfield
                if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
@@ -784,6 +795,21 @@ contains
                      i_all=-product(shape(ipTemp))*kind(ipTemp)
                      deallocate(ipTemp,stat=i_stat)
                      call memocc(i_stat,i_all,'ipTemp','read_parameters')
+                  endif
+                  if (allocated(ipnstep)) then
+                     i_all=-product(shape(ipnstep))*kind(ipnstep)
+                     deallocate(ipnstep,stat=i_stat)
+                     call memocc(i_stat,i_all,'ipnstep','read_parameters')
+                  endif
+                  if (allocated(ipdelta_t)) then
+                     i_all=-product(shape(ipdelta_t))*kind(ipdelta_t)
+                     deallocate(ipdelta_t,stat=i_stat)
+                     call memocc(i_stat,i_all,'ipdelta_t','read_parameters')
+                  endif
+                  if (allocated(iplambda1)) then
+                     i_all=-product(shape(iplambda1))*kind(iplambda1)
+                     deallocate(iplambda1,stat=i_stat)
+                     call memocc(i_stat,i_all,'iplambda1','read_parameters')
                   endif
                   tmp=0.0_dblprec
                   if(allocated(iplambda2)) then
@@ -1739,6 +1765,22 @@ contains
       end do
 
       20  continue
+
+      ! The scalar SD initial-phase inputs are shorthand for a one-row table.
+      ! This keeps CPU and GPU drivers on the same phase path and supplies the
+      ! main timestep with the default zero initial-phase damping.
+      if (ipnphase==0 .and. allocated(ipTemp) .and. allocated(ipnstep)) then
+         ipnphase=1
+         allocate(ipdelta_t(1),stat=i_stat)
+         call memocc(i_stat,product(shape(ipdelta_t))*kind(ipdelta_t),'ipdelta_t','read_parameters')
+         allocate(iplambda1(1),stat=i_stat)
+         call memocc(i_stat,product(shape(iplambda1))*kind(iplambda1),'iplambda1','read_parameters')
+         allocate(iplambda2(1),stat=i_stat)
+         call memocc(i_stat,product(shape(iplambda2))*kind(iplambda2),'iplambda2','read_parameters')
+         ipdelta_t(1)=delta_t
+         iplambda1(1)=0.0_dblprec
+         iplambda2(1)=0.0_dblprec
+      endif
 
       return
    end subroutine read_parameters
