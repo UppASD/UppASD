@@ -497,7 +497,8 @@ contains
            traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
       ! Projected averages/cumulants are host-computed in fortran_measure_rest,
       ! so include their independent sampling cadences in the queued snapshot.
-      if (do_copy==0 .and. (do_proj_avrg=='Y'.or.do_proj_avrg=='A'.or.do_projch_avrg=='Y')) then
+      if (do_copy==0 .and. do_avrg=='Y' .and. &
+            (do_proj_avrg=='Y'.or.do_proj_avrg=='A'.or.do_projch_avrg=='Y')) then
          if (avrg_step>0) then
             sstep=f_logstep(cmstep,logsamp)
             if (mod(sstep-1,avrg_step)==0) do_copy=1

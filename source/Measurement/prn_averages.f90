@@ -206,7 +206,8 @@ contains
       character(len=1), intent(in) :: real_time_measure
       character(len=8), intent(in) :: simid
 
-      if (do_proj_avrg=='Y' .or. do_proj_avrg=='A' .or. do_projch_avrg=='Y') then
+      if (do_avrg=='Y' .and. &
+            (do_proj_avrg=='Y' .or. do_proj_avrg=='A' .or. do_projch_avrg=='Y')) then
          if (mod(sstep-1,avrg_step)==0) then
             if (do_proj_avrg=='Y' .or. do_proj_avrg=='A') then
                call buffer_proj_avrg(Natom,Mensemble,NA,emomM,bcount_avrg,do_ralloy, &
@@ -274,7 +275,7 @@ contains
       ! flush projected buffers here; they were filled from queued snapshots.
       if (present(gpu_measurements)) then
          if (gpu_measurements=='Y') then
-            if (bcount_avrg>1) then
+            if (do_avrg=='Y' .and. bcount_avrg>1) then
                bcount_avrg=bcount_avrg-1
                if (do_proj_avrg=='Y' .or. do_proj_avrg=='A') then
                   call prn_proj_avrg(Natom,Mensemble,NA,N1,N2,N3,simid,NT,atype, &

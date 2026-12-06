@@ -134,6 +134,24 @@ def main() -> int:
                     projected_file = gpu_dir / baseline_file.name
                     if not projected_file.is_file() or projected_file.read_bytes() != baseline_file.read_bytes():
                         raise AssertionError(f"{name}: ordinary output changed: {baseline_file.name}")
+
+        # CPU projected averages are part of do_avrg, but projected cumulants
+        # have their own cadence and remain active when do_avrg/do_cumu are off.
+        cpu_dir, gpu_dir = run_case(
+            args.binary, root, "projected-cumulant-only", "tests/FeCo",
+            {"do_avrg": "N", "do_proj_avrg": "Y", "do_projch_avrg": "N",
+             "do_cumu": "N", "do_cumu_proj": "Y"}, precision)
+        projected_average = "projavgs.FeCo__B2.out"
+        if (cpu_dir / projected_average).exists() or (gpu_dir / projected_average).exists():
+            raise AssertionError("do_avrg N unexpectedly wrote projected averages")
+        projected_cumulant = "projcumulants.FeCo__B2.out"
+        cpu_cumulant, gpu_cumulant = cpu_dir / projected_cumulant, gpu_dir / projected_cumulant
+        if not cpu_cumulant.is_file() or not gpu_cumulant.is_file():
+            raise AssertionError(
+                f"projected cumulant-only: expected {projected_cumulant}; "
+                f"CPU files={sorted(p.name for p in cpu_dir.iterdir())}; "
+                f"GPU files={sorted(p.name for p in gpu_dir.iterdir())}")
+        compare_file(cpu_cumulant, gpu_cumulant, "projected-cumulant-only", precision)
         print("PASS GPU ordinary average/cumulant files unchanged with projections enabled")
     return 0
 
