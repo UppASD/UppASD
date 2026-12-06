@@ -1177,6 +1177,15 @@ if(BUILD_TESTING)
          TIMEOUT 120
          ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
 
+      add_test(NAME gpu-projected-measurement-parity
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/gpu_regression/test_projected_measurement_parity.py
+                 --binary ${TestBinary} --precision ${UPPASD_PRECISION})
+      set_tests_properties(gpu-projected-measurement-parity PROPERTIES
+         LABELS "gpu;${DIPOLE_GPU_LABEL};measurement"
+         SKIP_RETURN_CODE 77
+         TIMEOUT 240
+         ENVIRONMENT "OMP_NUM_THREADS=1;UPPASD_PRECISION=${UPPASD_PRECISION}")
+
       set(gpu_thermal_test_args)
       if(USE_FAST_COPY)
          list(APPEND gpu_thermal_test_args --fast-copy)

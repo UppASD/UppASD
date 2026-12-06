@@ -61,7 +61,7 @@ module prn_averages
    private
 
    ! Private variables
-   public :: print_averages, flush_averages, averages_allocations, avrg_init, calc_and_print_cumulant
+   public :: print_averages, print_projected_averages, flush_averages, averages_allocations, avrg_init, calc_and_print_cumulant
    public :: read_parameters_averages,zero_cumulant_counters
    public :: do_avrg, do_proj_avrg, mavg, binderc, avrg_step, avrg_buff, do_cumu, cumu_step, cumu_buff
    public :: do_projch_avrg, do_cumu_proj 
@@ -191,12 +191,63 @@ contains
 
    end subroutine print_averages
 
+   ! Projected measurements for GPU measurement mode. The GPU rest callback
+   ! supplies the queued moment snapshot here, while ordinary averages and
+   ! cumulants remain on the device writer path.
+   subroutine print_projected_averages(NA,NT,N1,N2,N3,Natom,mstep,sstep,Nchmax, &
+         Mensemble,do_ralloy,Natom_full,atype,achem_ch,asite_ch,emomM,Temp, &
+         delta_t,real_time_measure,simid)
+      implicit none
+
+      integer, intent(in) :: NA, NT, N1, N2, N3, Natom, mstep, sstep, Nchmax
+      integer, intent(in) :: Mensemble, do_ralloy, Natom_full
+      integer, intent(in) :: atype(Natom), achem_ch(Natom), asite_ch(Natom_full)
+      real(dblprec), intent(in) :: emomM(3,Natom,Mensemble), Temp, delta_t
+      character(len=1), intent(in) :: real_time_measure
+      character(len=8), intent(in) :: simid
+
+      if (do_proj_avrg=='Y' .or. do_proj_avrg=='A' .or. do_projch_avrg=='Y') then
+         if (mod(sstep-1,avrg_step)==0) then
+            if (do_proj_avrg=='Y' .or. do_proj_avrg=='A') then
+               call buffer_proj_avrg(Natom,Mensemble,NA,emomM,bcount_avrg,do_ralloy, &
+                  Natom_full,asite_ch)
+            endif
+            if (do_projch_avrg=='Y') then
+               call buffer_projch_avrg(Natom,Mensemble,Nchmax,achem_ch,emomM,bcount_avrg)
+            endif
+            if (real_time_measure=='Y') then
+               indxb_avrg(bcount_avrg)=(mstep-1)*delta_t
+            else
+               indxb_avrg(bcount_avrg)=mstep-1
+            endif
+
+            if (bcount_avrg==avrg_buff) then
+               if (do_proj_avrg=='Y' .or. do_proj_avrg=='A') then
+                  call prn_proj_avrg(Natom,Mensemble,NA,N1,N2,N3,simid,NT,atype, &
+                     do_proj_avrg,real_time_measure)
+               endif
+               if (do_projch_avrg=='Y') then
+                  call prn_projch_avrg(Mensemble,N1,N2,N3,simid,Nchmax,real_time_measure)
+               endif
+               bcount_avrg=1
+            else
+               bcount_avrg=bcount_avrg+1
+            endif
+         endif
+      endif
+
+      if (do_cumu_proj=='Y' .and. mod(sstep,cumu_step)==0) then
+         call calc_and_print_cumulant_proj(Natom,Mensemble,emomM,simid,Temp, &
+            cumu_buff,NT,atype)
+      endif
+   end subroutine print_projected_averages
+
    !---------------------------------------------------------------------------------
    ! SUBROUTINE: flush_averages
    !> Flush the averages, cumulants and autocorrelation measurements, i.e. print them to file in the last iteration
    !---------------------------------------------------------------------------------
    subroutine flush_averages(NT,NA,N1,N2,N3,mstep,Natom,Nchmax,Mensemble,atype,mmom,&
-         emom,simid,real_time_measure,mode)
+         emom,simid,real_time_measure,mode,gpu_measurements)
 
       use Restart, only : prn_mag_conf
 
@@ -214,12 +265,41 @@ contains
       character(len=1), intent(in) :: mode   !< Simulation mode (S=SD, M=MC, H=MC Heat Bath, P=LD, C=SLD, G=GNEB)
       character(len=8), intent(in) :: simid                !< Name of simulation
       character(len=1), intent(in) :: real_time_measure    !< Measurements displayed in real time
+      character(len=1), intent(in), optional :: gpu_measurements
       integer, dimension(Natom), intent(in) :: atype       !< Type of atom
       real(dblprec), dimension(Natom, Mensemble), intent(in) :: mmom   !< Magnitude of magnetic moments
       real(dblprec), dimension(3,Natom, Mensemble), intent(in) :: emom !< Current unit moment vector
 
-      ! Averages
-      if (do_avrg=='Y') then
+      ! GPU averages and cumulants are flushed by their device writer. Only
+      ! flush projected buffers here; they were filled from queued snapshots.
+      if (present(gpu_measurements)) then
+         if (gpu_measurements=='Y') then
+            if (bcount_avrg>1) then
+               bcount_avrg=bcount_avrg-1
+               if (do_proj_avrg=='Y' .or. do_proj_avrg=='A') then
+                  call prn_proj_avrg(Natom,Mensemble,NA,N1,N2,N3,simid,NT,atype, &
+                     do_proj_avrg,real_time_measure)
+               endif
+               if (do_projch_avrg=='Y') then
+                  call prn_projch_avrg(Mensemble,N1,N2,N3,simid,Nchmax,real_time_measure)
+               endif
+               bcount_avrg=1
+            endif
+         else if (do_avrg=='Y') then
+            call flush_cpu_averages()
+         endif
+      else if (do_avrg=='Y') then
+         call flush_cpu_averages()
+      endif
+
+      if (do_autocorr=='Y') then
+         bcount_ac=bcount_ac+1
+         call prn_autocorr(Natom, simid, do_autocorr, nspinwait, real_time_measure)
+         bcount_ac=1
+      end if
+
+   contains
+      subroutine flush_cpu_averages()
          ! Write buffer to file
          bcount_avrg=bcount_avrg-1
          call prn_avrg(Natom, Mensemble, simid,real_time_measure)
@@ -237,13 +317,7 @@ contains
          call prn_mag_conf(Natom,mstep,Mensemble,'R',simid,mmom,emom,'',mode)
          ! Reset statistics buffer
          bcount_avrg=1
-      endif
-      if (do_autocorr=='Y') then
-         bcount_ac=bcount_ac+1
-         call prn_autocorr(Natom, simid, do_autocorr, nspinwait, real_time_measure)
-         bcount_ac=1
-      end if
-
+      end subroutine flush_cpu_averages
    end subroutine flush_averages
 
    !---------------------------------------------------------------------------------

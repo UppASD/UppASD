@@ -415,6 +415,7 @@ contains
       use prn_trajectories, only : print_trajectories
       use Polarization,     only : print_pol
       use prn_fields,       only : print_fields
+      use prn_averages,     only : print_projected_averages
       use Temperature
 
       implicit none
@@ -435,6 +436,14 @@ contains
       endif
 
       sstep = f_logstep(ext_mstep,logsamp)
+
+      ! Projected measurements are accumulated on the host from the same
+      ! snapshot used by the rest of the Fortran GPU measurement callback.
+      if (do_gpu_measurements=='Y') then
+         call print_projected_averages(NA,NT,N1,N2,N3,Natom,ext_mstep,sstep,Nchmax, &
+            Mensemble,do_ralloy,Natom_full,atype,achem_ch,asite_ch,f_emomM,Temp, &
+            delta_t,real_time_measure,simid)
+      endif
 
       ! Sample spin temperature
       if (do_spintemp=='Y') then
@@ -486,6 +495,20 @@ contains
 
       call do_measurements(cmstep,do_avrg,do_tottraj,avrg_step,ntraj,tottraj_step,  &
            traj_step,do_cumu,cumu_step,skyno,skyno_step,logsamp,do_copy,do_gpu_measurements)
+      ! Projected averages/cumulants are host-computed in fortran_measure_rest,
+      ! so include their independent sampling cadences in the queued snapshot.
+      if (do_copy==0 .and. (do_proj_avrg=='Y'.or.do_proj_avrg=='A'.or.do_projch_avrg=='Y')) then
+         if (avrg_step>0) then
+            sstep=f_logstep(cmstep,logsamp)
+            if (mod(sstep-1,avrg_step)==0) do_copy=1
+         endif
+      endif
+      if (do_copy==0 .and. do_cumu_proj=='Y') then
+         if (cumu_step>0) then
+            sstep=f_logstep(cmstep,logsamp)
+            if (mod(sstep,cumu_step)==0) do_copy=1
+         endif
+      endif
       ! Field output has an independent cadence. Include it in the snapshot
       ! decision so the queued Fortran writer never falls back to the stale
       ! host FortranData::beff buffer when fields are the only requested output.
@@ -558,7 +581,7 @@ contains
       implicit none
       integer(c_int), intent(in) :: cmstep !< Current simulation stepfind_rmid(rmid,coord,Natom)
       call flush_measurements(Natom,Mensemble,NT,NA,N1,N2,N3,simid,cmstep,emom,mmom,&
-         Nchmax,atype,real_time_measure,mcnstep,ham%ind_list_full,do_mom_legacy,mode)
+         Nchmax,atype,real_time_measure,mcnstep,ham%ind_list_full,do_mom_legacy,mode,do_gpu_measurements)
    end subroutine fortran_flush_measurements
 
       ! print GPU calculated correlations

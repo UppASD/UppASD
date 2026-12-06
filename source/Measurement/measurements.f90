@@ -250,7 +250,7 @@ contains
    !> Print remaining buffered measurements if simulation ends before all data has been written.
    !-----------------------------------------------------------------------------
    subroutine flush_measurements(Natom,Mensemble,NT,NA,N1,N2,N3,simid,mstep,emom,   &
-      mmom,Nchmax,atype,real_time_measure,mcnstep,ind_list_full,do_mom_legacy,mode)
+      mmom,Nchmax,atype,real_time_measure,mcnstep,ind_list_full,do_mom_legacy,mode,gpu_measurements)
 
       use prn_fields,       only : flush_prn_fields
       use prn_SpinIce,      only : flush_vertices
@@ -282,6 +282,7 @@ contains
       character(len=8), intent(in) :: simid             !< Name of simulation
       character(len=1), intent(in) :: do_mom_legacy      !< Flag to print/read moments in legacy output
       character(len=1), intent(in) :: real_time_measure !< Measurements displayed in real time
+      character(len=1), intent(in), optional :: gpu_measurements
 
       ! Flush the microwave field measurements
       call flush_mwf_fields(Natom,real_time_measure,simid)
@@ -292,7 +293,7 @@ contains
       call flush_vertices(Natom,mcnstep,Mensemble,simid)
       ! Flush averages, cumulants and autocorrelation
       call flush_averages(NT,NA,N1,N2,N3,mstep,Natom,Nchmax,Mensemble,atype,mmom,emom,&
-         simid,real_time_measure,mode)
+         simid,real_time_measure,mode,gpu_measurements)
       ! Flush thermal and effective fields
       call flush_prn_fields(Natom,Mensemble,simid,real_time_measure)
       ! Flush the polarization measurements

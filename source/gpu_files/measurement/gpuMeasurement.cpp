@@ -61,11 +61,6 @@ std::size_t GpuMeasurement::estimateBytes(std::size_t N, std::size_t M)
     const bool avrg = *FortranData::do_avrg == 'Y';
     const bool cumu = *FortranData::do_cumu == 'Y';
     const int doEne = static_cast<int>(*FortranData::do_ene);
-    const char avrgProj = *FortranData::do_avrg_proj;
-    const char cumuProj = *FortranData::do_cumu_proj;
-    const bool avrgProjCh = *FortranData::do_avrg_projch == 'Y';
-    const std::size_t NA = *FortranData::NA;
-    const std::size_t Nchmax = *FortranData::Nchmax;
     const std::size_t mavgBlocks = blocksFor(M, 256);
     const std::size_t eneBlocks = std::min(blocksFor(M, 256), std::size_t{1024});
     std::size_t total = 0;
@@ -73,37 +68,17 @@ std::size_t GpuMeasurement::estimateBytes(std::size_t N, std::size_t M)
     if(avrg) {
         addElements<AverageMagnetizationData>(total, *FortranData::avrg_buff, "average buffer");
         addElements<kernels::measurement::AvgMPart>(total, mavgBlocks, "average partial buffer");
-        const std::size_t projection = avrgProj == 'Y' ? 0 : (avrgProj == 'A' ? NA : 0);
-        addElements<AverageMagnetizationData>(total, checkedProduct(projection, *FortranData::avrg_buff, "average projection buffer"), "average projection buffer");
-        addElements<kernels::measurement::AvgMPart>(total, projection, "average projection partial buffer");
-        if(avrgProjCh) {
-            addElements<AverageMagnetizationData>(total, checkedProduct(Nchmax, *FortranData::avrg_buff, "average chemistry buffer"), "average chemistry buffer");
-            // The constructor currently leaves this launch geometry at its
-            // default one block; retain that exact allocation contract here.
-            addElements<kernels::measurement::AvgMPart>(total, Nchmax, "average chemistry partial buffer");
-            addElements<int>(total, N, "average chemistry atom map");
-        }
     }
 
     if(cumu) {
         addElements<BinderCumulantData>(total, 1, "cumulant buffer");
         if(doEne == 0) addElements<kernels::measurement::BinderPart>(total, blocksFor(M, 32), "cumulant partial buffer");
         else addElements<kernels::measurement::BinderEnePart>(total, checkedProduct(eneBlocks, std::size_t{3}, "energy cumulant partial buffer"), "energy cumulant partial buffer");
-        const std::size_t projection = cumuProj == 'Y' ? 0 : (cumuProj == 'A' ? NA : 0);
-        addElements<BinderCumulantData>(total, projection, "cumulant projection buffer");
-        addElements<kernels::measurement::BinderPart>(total, projection, "cumulant projection partial buffer");
     }
 
     if(avrg || cumu) {
         addElements<real>(total, checkedProduct(std::size_t{3}, M, "ensemble sums"), "ensemble sums");
         addElements<real>(total, checkedProduct(checkedProduct(blocksFor(N, 256), std::size_t{3}, "ensemble sum partial blocks"), M, "ensemble sum partials"), "ensemble sum partials");
-        if(avrgProj == 'Y' || cumuProj == 'Y') addElements<int>(total, N, "type projection atom map");
-        if(avrgProj == 'A' || cumuProj == 'A') {
-            addElements<real>(total, checkedProduct(checkedProduct(std::size_t{3}, NA, "basis sums"), M, "basis sums"), "basis sums");
-            // The current constructor's default dim3 is one block for this
-            // projection path, so this deliberately mirrors its allocation.
-            addElements<real>(total, checkedProduct(checkedProduct(checkedProduct(std::size_t{3}, NA, "basis partials"), M, "basis partials"), std::size_t{1}, "basis partials"), "basis partials");
-        }
     }
 
     switch(skyrmionMethodFromFlag(*FortranData::do_skyno)) {
@@ -184,7 +159,6 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , NZ(FortranData::N3 ? *FortranData::N3 : 0)
 , NT(FortranData::NT ? *FortranData::NT : 0)
 , NA(*FortranData::NA)
-, Nchmax(*FortranData::Nchmax)
 //, NX(128) // TODO: dont hardcode these values, needs to be imported from Fortran
 //, NY(128)
 //, NZ(1)
@@ -196,10 +170,6 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , workStream( ParallelizationHelperInstance.getWorkStream() )
 , stopwatch(GlobalStopwatchPool::get("Gpu measurement"), workStream)
 , do_avrg(*FortranData::do_avrg == 'Y')
-, do_avrg_proj(*FortranData::do_avrg_proj)
-, do_avrg_projch(*FortranData::do_avrg_projch == 'Y')
-, do_cumu_proj(*FortranData::do_cumu_proj)
-, do_cumu_projch(0)
 , mavg_kernel_threads(256)
 , mavg_kernel_blocks(mm::ceil_div(M, mavg_kernel_threads.x))
 , do_cumu(*FortranData::do_cumu == 'Y')
@@ -248,34 +218,6 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 
         mavg_iter.AllocateHost(*FortranData::avrg_buff);
         mavg_iter.zeros();
-        if((do_avrg_proj=='Y')){
-            mavg_proj_kernel_blocks = {1,1,1};
-            mavg_proj_buff_gpu.Allocate(NT, *FortranData::avrg_buff);
-            mavg_proj_buff_gpu.zeros();
-            mavg_proj_buff_cpu.AllocateHost(NT, *FortranData::avrg_buff);
-            mavg_proj_buff_cpu.zeros();
-            mavg_proj_partial_buff.Allocate(mavg_proj_kernel_blocks.x, NT);
-            mavg_proj_partial_buff.zeros();
-        }
-        else if((do_avrg_proj=='A')){
-            mavg_proj_kernel_blocks = {1,1,1};
-            mavg_proj_buff_gpu.Allocate(NA, *FortranData::avrg_buff);
-            mavg_proj_buff_gpu.zeros();
-            mavg_proj_buff_cpu.AllocateHost(NA, *FortranData::avrg_buff);
-            mavg_proj_buff_cpu.zeros();
-            mavg_proj_partial_buff.Allocate(mavg_proj_kernel_blocks.x, NA);
-            mavg_proj_partial_buff.zeros();
-
-        }
-        if((do_avrg_projch=='Y')){
-            mavg_projch_buff_gpu.Allocate(Nchmax, *FortranData::avrg_buff);
-            mavg_projch_buff_gpu.zeros();
-            mavg_projch_buff_cpu.AllocateHost(Nchmax, *FortranData::avrg_buff);
-            mavg_projch_buff_cpu.zeros();
-            mavg_projch_partial_buff.Allocate(mavg_projch_kernel_blocks.x, Nchmax);
-            mavg_projch_partial_buff.zeros();
-        }
-
         std::cout << "AverageMagnetization observable added" << std::endl;
     }
 
@@ -297,46 +239,6 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
         // by the x-extent alone.
         else cumu_ene_partial_buff.Allocate(cumu_ene_kernel_blocks.x * cumu_ene_kernel_blocks.y);
 
-        if(do_cumu_proj == 'Y'){
-            cumu_proj_kernel_blocks = {1,1,1};
-
-            cumu_proj_buff_gpu.Allocate(NT);
-            cumu_proj_buff_gpu.zeros();
-
-            cumu_proj_buff_cpu.AllocateHost(NT);
-            cumu_proj_buff_cpu.zeros();
-
-            cumu_proj_partial_buff.Allocate(cumu_proj_kernel_blocks.x, NT);
-            cumu_proj_partial_buff.zeros();
-        }
-        else if(do_cumu_proj == 'A'){
-            cumu_proj_kernel_blocks = {1,1,1};
-
-            cumu_proj_buff_gpu.Allocate(NA);
-            cumu_proj_buff_gpu.zeros();
-
-            cumu_proj_buff_cpu.AllocateHost(NA);
-            cumu_proj_buff_cpu.zeros();
-
-            cumu_proj_partial_buff.Allocate(cumu_proj_kernel_blocks.x, NA);
-            cumu_proj_partial_buff.zeros();
-
-        }
-        
-        if(do_cumu_projch){
-
-            cumu_projch_kernel_blocks = {1,1,1};
-
-            cumu_projch_buff_gpu.Allocate(NT);
-            cumu_projch_buff_gpu.zeros();
-
-            cumu_projch_buff_cpu.AllocateHost(NT);
-            cumu_projch_buff_cpu.zeros();
-
-            cumu_projch_partial_buff.Allocate(cumu_projch_kernel_blocks.x, NT);
-            cumu_projch_partial_buff.zeros();
-        }
-
         std::cout << "BinderCumulant observable added" << std::endl;
     }
 
@@ -348,34 +250,6 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
         emomMEnsembleSums_partial.Allocate(sumOverAtoms_kernel_blocks.x, 3, M);
         emomMEnsembleSums_partial.zeros();
 
-        if((do_avrg_proj=='Y')||(do_cumu_proj == 'Y')){
-            emomMEnsembleNTSums.Allocate(3, NT, M);
-            emomMEnsembleNTSums.zeros();
-            emomMEnsembleNTSums_partial.Allocate(sumOverAtoms_NT_kernel_blocks.x, 3, NT, M);
-            emomMEnsembleNTSums_partial.zeros();
-            atype_gpu.Allocate(N);
-            requireFortranPointer(FortranData::lattice_atype, "atype");
-            atype_cpu.set(FortranData::lattice_atype, static_cast<long int>(N));
-            atype_gpu.copy_sync(atype_cpu);
-
-        }
-        if((do_avrg_proj=='A')||(do_cumu_proj=='A')){
-            emomMEnsembleNASums.Allocate(3, NA, M);
-            emomMEnsembleNASums.zeros();
-            emomMEnsembleNASums_partial.Allocate(sumOverAtoms_NA_kernel_blocks.x, 3, NA, M);
-            emomMEnsembleNASums_partial.zeros();
-        }
-        if((do_avrg_projch=='Y')||(do_cumu_projch=='Y')){
-            emomMEnsembleNCSums.Allocate(3, Nchmax, M);
-            emomMEnsembleNCSums.zeros();
-            emomMEnsembleNCSums_partial.Allocate(sumOverAtoms_NC_kernel_blocks.x, 3, Nchmax, M);
-            emomMEnsembleNCSums_partial.zeros();
-            achem_ch_gpu.Allocate(N);
-            requireFortranPointer(FortranData::achem_ch, "achem_ch");
-            achem_ch_cpu.set(FortranData::achem_ch, static_cast<long int>(N));
-            achem_ch_gpu.copy_sync(achem_ch_cpu);
-            
-        }
     }
 
     if (do_skyno == SkyrmionMethod::BruteForce || do_skyno == SkyrmionMethod::Triangulation)
@@ -501,16 +375,6 @@ void GpuMeasurement::release(){
         mavg_buff_cpu.FreeHost();
         mavg_partial_buff.Free();
         mavg_iter.FreeHost();
-        if((do_avrg_proj=='Y')||(do_avrg_proj=='A')){
-            mavg_proj_buff_gpu.Free();
-            mavg_proj_buff_cpu.FreeHost();
-            mavg_proj_partial_buff.Free();
-        }
-        if((do_avrg_projch=='Y')){
-            mavg_projch_buff_gpu.Free();
-            mavg_projch_buff_cpu.FreeHost();
-            mavg_projch_partial_buff.Free();
-        }
     }
 
     if (do_cumu)
@@ -520,18 +384,6 @@ void GpuMeasurement::release(){
         if (do_ene==0) cumu_partial_buff.Free();
         else cumu_ene_partial_buff.Free();
 
-        if((do_cumu_proj == 'Y')||(do_cumu_proj == 'A')){
-            cumu_proj_buff_gpu.Free();
-            cumu_proj_buff_cpu.FreeHost();
-            cumu_proj_partial_buff.Free();
-        }
-
-        if(do_cumu_projch){
-            cumu_projch_buff_gpu.Free();
-            cumu_projch_buff_cpu.FreeHost();
-            cumu_projch_partial_buff.Free();
-        }
-
     }
 
     if (do_avrg || do_cumu)
@@ -539,20 +391,6 @@ void GpuMeasurement::release(){
         emomMEnsembleSums.Free();
         emomMEnsembleSums_partial.Free();
 
-        if((do_avrg_proj=='Y')||(do_cumu_proj == 'Y')){
-            emomMEnsembleNTSums.Free();
-            emomMEnsembleNTSums_partial.Free();
-            atype_gpu.Free();
-        }
-        if((do_avrg_proj=='A')||(do_cumu_proj=='A')){
-            emomMEnsembleNASums.Free();
-            emomMEnsembleNASums_partial.Free();
-        }
-        if((do_avrg_projch=='Y')||(do_cumu_projch=='Y')){
-            emomMEnsembleNCSums.Free();
-            emomMEnsembleNCSums_partial.Free();
-            achem_ch_gpu.Free();          
-        }     
     }
 
     if (do_skyno == SkyrmionMethod::BruteForce || do_skyno == SkyrmionMethod::Triangulation)
