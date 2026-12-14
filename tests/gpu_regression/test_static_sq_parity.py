@@ -61,7 +61,8 @@ def main() -> int:
                     raise RuntimeError(f"{case_dir.name} failed ({completed.returncode}):\n{completed.stdout}")
                 if gpu:
                     steps = [int(value) for value in re.findall(r"GPU_TEST_STATIC_SQ_STEP\s+(\d+)", completed.stdout)]
-                    if steps != [1, 4, 7, 10, 13]:
+                    # Steps 1..Nstep with (step-1) % sc_sep == 0, as on the CPU (no step Nstep+1)
+                    if steps != [1, 4, 7, 10]:
                         raise AssertionError(f"GPU static sampling cadence for mode={mode}: {steps}")
                 measured[label] = read_sq(case_dir)
             result = regression.compare_values(f"S(q) mode={mode}", measured["cpu"],
