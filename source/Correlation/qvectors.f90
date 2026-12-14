@@ -24,6 +24,8 @@ module Qvectors
    character(len=8) :: q_unit_label !< Unit label for |Q| in output files
    character(len=1) :: sc_qhalf  !< Keep only one q of each +-q pair for qpoints='R' (Y/N)
    integer, dimension(:), allocatable :: q_mult !< Number of q-vectors each listed q represents (1, or 2 for +-q)
+   integer :: sc_powder_nmax  !< Max number of q-vectors (full-sphere count) kept per |Q| bin for qpoints='R' (0=off)
+   integer :: sc_qseed        !< Seed of the local random generator used for the |Q|-shell subsampling
    
 
    public 
@@ -548,10 +550,11 @@ contains
    !> several zones are covered for large sc_qmax, as needed for powder averages.
    !> Since q.C_i = n_i/N_i, the search range is |n_i| <= N_i |q|_max |C_i|.
    !---------------------------------------------------------------------------------
-   subroutine setup_qcoord_sphere(N1,N2,N3,C1,C2,C3)
+   subroutine setup_qcoord_sphere(N1,N2,N3,C1,C2,C3,dqbin)
       implicit none
       integer, intent(in) :: N1,N2,N3
       real(dblprec), dimension(3), intent(in) :: C1,C2,C3
+      real(dblprec), intent(in) :: dqbin !< Bin width in |Q| (output units) used for sc_powder_nmax
 
       integer :: n1max,n2max,n3max,xq,yq,zq,iq,i_stat,i_all,ipass
       real(dblprec), dimension(3) :: b1,b2,b3,qv
@@ -627,6 +630,9 @@ contains
       if (nq>65535) write(*,'(1x,a)') &
          'NOTE: more than 65535 q-vectors. GPU correlation kernels launch q on a grid dimension limited to 65535.'
 
+      ! Random subsampling of each |Q| bin (cap on the cost for large supercells)
+      if (sc_powder_nmax>0) call subsample_qshells(dqbin)
+
       allocate(dq(nq),stat=i_stat)
       call memocc(i_stat,product(shape(dq))*kind(dq),'dq','setup_qcoord_sphere')
       do iq=1,nq
@@ -646,6 +652,169 @@ contains
       end do
       close(ofileno)
    end subroutine setup_qcoord_sphere
+
+
+   !---------------------------------------------------------------------------------
+   !> @brief Next 64-bit pseudo-random number (xorshift64, bit operations only so that
+   !> no integer overflow occurs); local to this module so the simulation random
+   !> number generators are left untouched
+   !---------------------------------------------------------------------------------
+   subroutine xorshift64(state,z)
+      use, intrinsic :: iso_fortran_env, only: int64
+      implicit none
+      integer(int64), intent(inout) :: state !< Generator state, must be non-zero
+      integer(int64), intent(out) :: z
+      state = ieor(state,ishft(state,13))
+      state = ieor(state,ishft(state,-7))
+      state = ieor(state,ishft(state,17))
+      z = state
+   end subroutine xorshift64
+
+   !---------------------------------------------------------------------------------
+   !> @brief Uniform random integer ir in 1..n from the local generator
+   !---------------------------------------------------------------------------------
+   subroutine rand_int(state,n,ir)
+      use, intrinsic :: iso_fortran_env, only: int64
+      implicit none
+      integer(int64), intent(inout) :: state
+      integer, intent(in) :: n
+      integer, intent(out) :: ir
+      integer(int64) :: r
+      call xorshift64(state,r)
+      r = ishft(r,-11)   ! 53 random non-negative bits
+      ir = 1 + int(mod(r,int(n,int64)))
+   end subroutine rand_int
+
+   !---------------------------------------------------------------------------------
+   !> @brief Keep a uniform random subset (without replacement) of the q-points in each
+   !> |Q| bin whose full-sphere count (sum of q_mult) exceeds sc_powder_nmax
+   !> @details Partial Fisher-Yates per bin: ceil(nmax/2) points for +-q pairs
+   !> (q_mult=2), nmax otherwise. q=0 is always kept. q and q_mult are compacted in
+   !> place, keeping the generation order. Writes the per-bin summary to qshells.out.
+   !---------------------------------------------------------------------------------
+   subroutine subsample_qshells(dqbin)
+      use, intrinsic :: iso_fortran_env, only: int64
+      implicit none
+      real(dblprec), intent(in) :: dqbin !< Bin width in |Q| (output units)
+
+      integer :: iq,ib,nbin,i,j,k,lo,hi,nkeep,nnew,i_stat,i_all,tmp
+      integer, dimension(:), allocatable :: qbin,cnt,cntkept,fillp,ord,start
+      logical, dimension(:), allocatable :: keep
+      real(dblprec), dimension(:,:), allocatable :: qnew
+      integer, dimension(:), allocatable :: mnew
+      integer(int64) :: state,r
+
+      allocate(qbin(nq),keep(nq),stat=i_stat)
+      call memocc(i_stat,product(shape(qbin))*kind(qbin)+product(shape(keep))*kind(keep),'qbin','subsample_qshells')
+      do iq=1,nq
+         qbin(iq)=nint(q_scale*norm2(q(:,iq))/dqbin)
+      end do
+      nbin=maxval(qbin)
+      allocate(cnt(0:nbin),cntkept(0:nbin),start(0:nbin+1),stat=i_stat)
+      call memocc(i_stat,(product(shape(cnt))+product(shape(cntkept))+product(shape(start)))*kind(cnt),'cnt','subsample_qshells')
+      cnt=0
+      do iq=1,nq
+         cnt(qbin(iq))=cnt(qbin(iq))+q_mult(iq)
+      end do
+      ! Group the q-points by bin (counting sort, generation order kept inside a bin)
+      start=0
+      do iq=1,nq
+         start(qbin(iq)+1)=start(qbin(iq)+1)+1
+      end do
+      start(0)=1
+      do ib=0,nbin
+         start(ib+1)=start(ib)+start(ib+1)
+      end do
+      allocate(ord(nq),fillp(0:nbin),stat=i_stat)
+      call memocc(i_stat,nq*kind(ord)+(nbin+1)*kind(fillp),'ord','subsample_qshells')
+      fillp=start(0:nbin)
+      do iq=1,nq
+         ord(fillp(qbin(iq)))=iq
+         fillp(qbin(iq))=fillp(qbin(iq))+1
+      end do
+
+      ! Non-zero start state from the seed, followed by a short warm-up
+      state=ieor(int(sc_qseed,int64),ishft(1_int64,40)+12345_int64)
+      do i=1,20
+         call xorshift64(state,r)
+      end do
+      keep=.true.
+      do ib=0,nbin
+         if (cnt(ib)<=sc_powder_nmax) cycle
+         lo=start(ib)
+         hi=start(ib+1)-1
+         ! Move q=0 (if present in this bin) to the front; it is always kept
+         j=0
+         do i=lo,hi
+            if (all(q(:,ord(i))==0.0_dblprec)) then
+               tmp=ord(i); ord(i)=ord(lo); ord(lo)=tmp
+               j=1
+               exit
+            end if
+         end do
+         nkeep=sc_powder_nmax
+         if (q_mult(ord(hi))==2) nkeep=(sc_powder_nmax+1)/2
+         nkeep=max(min(nkeep-j,hi-lo+1-j),0)
+         keep(ord(lo+j:hi))=.false.
+         ! Partial Fisher-Yates: pick nkeep points without replacement from the rest
+         do i=lo+j,lo+j+nkeep-1
+            call rand_int(state,hi-i+1,k)
+            k=i+k-1
+            tmp=ord(i); ord(i)=ord(k); ord(k)=tmp
+            keep(ord(i))=.true.
+         end do
+      end do
+
+      ! Compact q and q_mult in place (generation order kept)
+      nnew=count(keep)
+      allocate(qnew(3,nnew),mnew(nnew),stat=i_stat)
+      call memocc(i_stat,product(shape(qnew))*kind(qnew)+product(shape(mnew))*kind(mnew),'qnew','subsample_qshells')
+      j=0
+      cntkept=0
+      do iq=1,nq
+         if (keep(iq)) then
+            j=j+1
+            qnew(:,j)=q(:,iq)
+            mnew(j)=q_mult(iq)
+            cntkept(qbin(iq))=cntkept(qbin(iq))+q_mult(iq)
+         end if
+      end do
+      i_all=-product(shape(q))*kind(q)
+      deallocate(q,stat=i_stat)
+      call memocc(i_stat,i_all,'q','subsample_qshells')
+      i_all=-product(shape(q_mult))*kind(q_mult)
+      deallocate(q_mult,stat=i_stat)
+      call memocc(i_stat,i_all,'q_mult','subsample_qshells')
+      allocate(q(3,nnew),q_mult(nnew),stat=i_stat)
+      call memocc(i_stat,product(shape(q))*kind(q),'q','subsample_qshells')
+      call memocc(i_stat,product(shape(q_mult))*kind(q_mult),'q_mult','subsample_qshells')
+      q=qnew
+      q_mult=mnew
+      i_all=-product(shape(qnew))*kind(qnew)-product(shape(mnew))*kind(mnew)
+      deallocate(qnew,mnew,stat=i_stat)
+      call memocc(i_stat,i_all,'qnew','subsample_qshells')
+
+      open(ofileno,file='qshells.out',status='replace')
+      write(ofileno,'(a)') '# |Q| bin centre, full-sphere q count, kept full-sphere q count'
+      do ib=0,nbin
+         if (cnt(ib)>0) write(ofileno,'(f12.6,2i10)') ib*dqbin,cnt(ib),cntkept(ib)
+      end do
+      close(ofileno)
+      write(*,'(1x,a,i8,a,i10,a,i10,a)') 'sc_powder_nmax ',sc_powder_nmax,': kept ',nnew,' of ',nq, &
+         ' q-points (see qshells.out)'
+      write(*,'(1x,a,i10,a,i10)') 'Full-sphere q-vectors kept: ',sum(cntkept),' of ',sum(cnt)
+      nq=nnew
+
+      i_all=-product(shape(qbin))*kind(qbin)-product(shape(keep))*kind(keep)
+      deallocate(qbin,keep,stat=i_stat)
+      call memocc(i_stat,i_all,'qbin','subsample_qshells')
+      i_all=-(product(shape(cnt))+product(shape(cntkept))+product(shape(start)))*kind(cnt)
+      deallocate(cnt,cntkept,start,stat=i_stat)
+      call memocc(i_stat,i_all,'cnt','subsample_qshells')
+      i_all=-(product(shape(ord))+product(shape(fillp)))*kind(ord)
+      deallocate(ord,fillp,stat=i_stat)
+      call memocc(i_stat,i_all,'ord','subsample_qshells')
+   end subroutine subsample_qshells
 
    !---------------------------------------------------------------------------------
    !> @brief True for the integer triples kept by sc_qhalf: q=0 and one half-space
@@ -678,6 +847,8 @@ contains
       q_dq_auto    = -1.0_dblprec
       q_unit_label = '2pi/alat'
       sc_qhalf     = 'N'
+      sc_powder_nmax = 0
+      sc_qseed     = 12345
 
    end subroutine qvectors_init
 
@@ -749,6 +920,16 @@ contains
             !! Keep only one q of each +-q pair for qpoints='R' (exact, since m(-q,t)=conjg(m(q,t)))
          case('sc_qhalf')
             read(ifile,*,iostat=i_err) sc_qhalf
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            !> - sc_powder_nmax
+            !! Max number of q-vectors (full-sphere count) per |Q| bin for qpoints='R' (0=off)
+         case('sc_powder_nmax')
+            read(ifile,*,iostat=i_err) sc_powder_nmax
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            !> - sc_qseed
+            !! Seed of the local random generator for the |Q|-shell subsampling
+         case('sc_qseed')
+            read(ifile,*,iostat=i_err) sc_qseed
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
          end select
       end if

@@ -671,6 +671,7 @@ contains
       implicit none
 
       integer :: i, i_stat,mconf
+      real(dblprec) :: qdqbin  !< |Q| bin width for qpoints R subsampling
 
       ! Read inpsd.dat input file
       write(*,'(1x,a)',advance='no') 'Read input file'
@@ -1101,7 +1102,14 @@ contains
             call setup_qcoord(N1, N2, N3, C1, C2, C3)
          else if (qpoints == 'R') then
             write (*,'(1x,a)') "Set up commensurate q-vectors in a |Q| sphere"
-            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3)
+            if (sc%sc_powder_dq > 0.0_dblprec) then
+               qdqbin = sc%sc_powder_dq
+            else if (q_dq_auto > 0.0_dblprec) then
+               qdqbin = q_dq_auto
+            else
+               qdqbin = 0.02_dblprec
+            end if
+            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3, qdqbin)
             if (sc_qhalf=='Y') write(*,'(1x,a)') &
                'NOTE: sc_qhalf Y: per-q outputs, S(r) and swdos cover only the listed half of the +-q pairs.'
          else if(qpoints == 'F' .or. qpoints == 'D' .or. qpoints=='I' .or. qpoints=='B' .or. qpoints == 'G') then
