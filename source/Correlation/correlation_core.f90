@@ -416,7 +416,7 @@ subroutine calc_gkw(NT, Nchmax, cc)
             call corr_kernel_time(nq,cc%nw,3*Nchmax,cc,cc%dt,sc_window_fun,cc%m_kt_projch,cc%m_kw_projch)
 
             ! Calculate the convolution for sqw
-            call calc_sqw_conv(3*Nchmax*Nchmax,cc%nw,cc%m_kw_projch)
+            call calc_sqw_conv(3*Nchmax,cc%nw,cc%m_kw_projch)
 
          end if
 

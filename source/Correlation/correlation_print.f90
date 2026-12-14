@@ -4,6 +4,7 @@
    use Correlation_type
    use Correlation_utils
    use Correlation_kernels
+   use Correlation_powder
    use Qvectors
    use Omegas
    !
@@ -33,10 +34,12 @@ contains
       !
       integer  :: iw, iq, i_stat, i_all
       integer :: ia,ib, it, jt
-      character(len=30) :: filn
+      character(len=64) :: filn
       complex(dblprec)  :: i
       real(dblprec), dimension(3,3) :: unit3
       real(dblprec) :: qnorm, qnorm2, polfac
+      real(dblprec) :: dyn_norm
+      logical :: write_perq
       !
       !
       complex(dblprec), dimension(:,:,:),     allocatable :: c_kw                ! Correlation for G(k,w)
@@ -45,6 +48,9 @@ contains
       complex(dblprec), dimension(:,:,:,:),   allocatable :: c_kw_tens           ! Correlation for G(k,w)
 
       complex(dblprec), dimension(:,:),       allocatable :: sqwintensity        ! Intensity for G(k,w)
+      ! Heap buffer for one projected pair, avoids large stack copy-in temporaries
+      ! when passing non-contiguous sections to explicit-shape writer arguments
+      complex(dblprec), dimension(:,:,:),     allocatable :: c_buf
 
       i=(0.0_dblprec,1.0_dblprec)
 
@@ -57,7 +63,17 @@ contains
 
       call combine_corr_scalar(nq, 3, cc%nw, cc%m_kw, dc%m_kw, c_kw)
 
-      c_kw = c_kw / (0.5_dblprec*(cc%sc_tidx-1))  / (0.5_dblprec*(dc%sc_tidx-1))
+      dyn_norm = (0.5_dblprec*(cc%sc_tidx-1))*(0.5_dblprec*(dc%sc_tidx-1))
+      c_kw = c_kw / dyn_norm
+
+      ! Per-q S(q,w) files are skipped when only powder output is requested
+      write_perq = (cc%sc_powder/='O')
+
+      ! Powder (|Q|-shell) average of S(q,w)
+      if (powder_enabled(cc)) then
+         write (filn,'(a,''qw_powder.'',a,''.out'')') trim(label),trim(simid)
+         call powder_write(cc, cc%m_kw, dc%m_kw, dyn_norm, sc_nw_print(cc%nw,cc%w), filn, cc%w)
+      end if
 
       if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
 
@@ -73,18 +89,25 @@ contains
          ! Write S(q,w)
          do it=1,nt
             do jt=1,nt
+               if (powder_enabled(cc)) then
+                  write (filn,'(a,''qw_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
+                  call powder_write(cc, cc%m_kw_proj(:,it,:,:), cc%m_kw_proj(:,jt,:,:), dyn_norm, &
+                     sc_nw_print(cc%nw,cc%w), filn, cc%w)
+               end if
+               if (.not.write_perq) cycle
+               c_buf = c_kw_proj(:,it,jt,:,:)
                write (filn,'(a,''qw_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-               call corr_write_abscorr(nq,cc%nw,3,filn,c_kw_proj(:,it,jt,:,:),cc%w)
+               call corr_write_abscorr(nq,cc%nw,3,filn,c_buf,cc%w)
                if(cc%do_sc_list=='Y') then
                   write (filn,'(a,''qw_proj_l.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_abscorr_list(nq,cc%nw,3,filn,c_kw_proj(:,it,jt,:,:),cc%w)
+                  call corr_write_abscorr_list(nq,cc%nw,3,filn,c_buf,cc%w)
                end if
                if(cc%do_sc_complex=='Y') then
                   write (filn,'(''c'',a,''qw_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_compcorr(nq,cc%nw,3,filn,c_kw_proj(:,it,jt,:,:),cc%w)
+                  call corr_write_compcorr(nq,cc%nw,3,filn,c_buf,cc%w)
                   if(cc%do_sc_list=='Y') then
                      write (filn,'(''c'',a,''qw_proj_l.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                     call corr_write_compcorr_list(nq,cc%nw,3,filn,c_kw_proj(:,it,jt,:,:),cc%w)
+                     call corr_write_compcorr_list(nq,cc%nw,3,filn,c_buf,cc%w)
                   end if
                end if
             end do
@@ -110,18 +133,25 @@ contains
          ! Write S(q,w)
          do it=1,nchmax
             do jt=1,nchmax
+               if (powder_enabled(cc)) then
+                  write (filn,'(a,''qw_projch_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
+                  call powder_write(cc, dc%m_kw_projch(:,it,:,:), dc%m_kw_projch(:,jt,:,:), dyn_norm, &
+                     sc_nw_print(cc%nw,cc%w), filn, cc%w)
+               end if
+               if (.not.write_perq) cycle
+               c_buf = c_kw_projch(:,it,jt,:,:)
                write (filn,'(a,''qw_projch.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-               call corr_write_abscorr(nq,cc%nw,3,filn,c_kw_projch(:,it,jt,:,:),cc%w)
+               call corr_write_abscorr(nq,cc%nw,3,filn,c_buf,cc%w)
                if(cc%do_sc_list=='Y') then
                   write (filn,'(a,''qw_projch_l.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_abscorr_list(nq,cc%nw,3,filn,c_kw_projch(:,it,jt,:,:),cc%w)
+                  call corr_write_abscorr_list(nq,cc%nw,3,filn,c_buf,cc%w)
                end if
                if(cc%do_sc_complex=='Y') then
                   write (filn,'(''c'',a,''qw_projch_l.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_compcorr(nq,cc%nw,3,filn,c_kw_projch(:,it,jt,:,:),cc%w)
+                  call corr_write_compcorr(nq,cc%nw,3,filn,c_buf,cc%w)
                   if(cc%do_sc_list=='Y') then
                      write (filn,'(''c'',a,''qw_projch_list.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                     call corr_write_compcorr_list(nq,cc%nw,3,filn,c_kw_projch(:,it,jt,:,:),cc%w)
+                     call corr_write_compcorr_list(nq,cc%nw,3,filn,c_buf,cc%w)
                   end if
                end if
             end do
@@ -133,7 +163,7 @@ contains
 
       end if
 
-      if(cc%do_sc_dosonly/="Y") then
+      if(cc%do_sc_dosonly/="Y" .and. write_perq) then
 
          ! Write S(q,w)
          write (filn,'(a,''qw.'',a,''.out'')') trim(label),trim(simid)
@@ -162,6 +192,8 @@ contains
             c_kw_tens=0.0_dblprec
 
             call combine_corr_tensor(nq, 3, cc%nw, cc%m_kw, dc%m_kw, c_kw_tens)
+            ! Same normalization as the scalar S(q,w) above
+            c_kw_tens = c_kw_tens / dyn_norm
 
 
             ! Write absolute values of the elements of tensorial S(q,w)
@@ -190,7 +222,7 @@ contains
             do iq=1,Nq
                qnorm = norm2(q(1:3,iq))
                qnorm2 = qnorm**2+1.0e-12_dblprec
-               do iw=1,cc%Nw/2
+               do iw=1,sc_nw_print(cc%nw,cc%w)
                   do ia=1,3
                      do ib=1,3
                         polfac = unit3(ia,ib) - q(ia,iq) * q(ib,iq) / qnorm2
@@ -205,7 +237,7 @@ contains
             write (ofileno,'(a)') &
                "#    iq    q_x       q_y       q_x          iw       Re(Int(S))      Im(Int(S))      |Int(S)|   "
             do iq=1,Nq
-               do iw=1,cc%Nw/2
+               do iw=1,sc_nw_print(cc%nw,cc%w)
                   write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, real(sqwintensity(iq,iw)), &
                      aimag(sqwintensity(iq,iw)), abs(sqwintensity(iq,iw))
                end do
@@ -225,13 +257,13 @@ contains
       write (filn,'(a,''wdos.'',a,''.out'')') trim(label),trim(simid)
       call extract_dos(nq,cc%nw,3,cc%w,c_kw,filn)
 
-      if (cc%do_sc_tens=='Y') then
+      if (cc%do_sc_tens=='Y' .and. allocated(sqwintensity)) then
          write (filn,'(a,''wdos_int.'',a,''.out'')') trim(label),trim(simid)
          call extract_dos(nq,cc%nw,1,cc%w,sqwintensity,filn)
       end if
 
 
-      if (cc%do_sc_tens=='Y') then
+      if (cc%do_sc_tens=='Y' .and. allocated(sqwintensity)) then
          i_all=-product(shape(sqwintensity))*kind(sqwintensity)
          deallocate(sqwintensity,stat=i_stat)
          call memocc(i_stat,i_all,'sqwintensity','print_gkw')
@@ -264,13 +296,14 @@ contains
       !
       integer  :: i_stat, i_all
       integer :: it, jt
-      character(len=30) :: filn
+      character(len=64) :: filn
       complex(dblprec)  :: i
       !
       !
       complex(dblprec), dimension(:,:,:),     allocatable :: c_kt                ! Correlation for G(k,w)
       complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kt_proj           ! Correlation for G(k,w)
       complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kt_projch         ! Correlation for G(k,w)
+      complex(dblprec), dimension(:,:,:),     allocatable :: c_buf               ! Heap buffer for one projected pair
 
 
       i=(0.0_dblprec,1.0_dblprec)
@@ -316,11 +349,12 @@ contains
          ! Write S(q,w)
          do it=1,nt
             do jt=1,nt
+               c_buf = c_kt_proj(:,it,jt,:,:)
                write (filn,'(a,''qt_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-               call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_kt_proj(:,it,jt,:,:))
+               call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                if(cc%do_sc_complex=='Y') then
                   write (filn,'(''c'',a,''qt_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_compcorr(nq,cc%sc_max_nstep,3,filn,c_kt_proj(:,it,jt,:,:))
+                  call corr_write_compcorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                end if
             end do
          end do
@@ -345,11 +379,12 @@ contains
          ! Write S(q,t)
          do it=1,nchmax
             do jt=1,nchmax
+               c_buf = c_kt_projch(:,it,jt,:,:)
                write (filn,'(a,''qt_projch.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-               call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_kt_projch(:,it,jt,:,:))
+               call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                if(cc%do_sc_complex=='Y') then
                   write (filn,'(''c'',a,''qt_projch.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call corr_write_compcorr(nq,cc%sc_max_nstep,3,filn,c_kt_projch(:,it,jt,:,:))
+                  call corr_write_compcorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                end if
             end do
          end do
@@ -384,7 +419,7 @@ contains
       !
       integer  :: iq, iw, i_stat, i_all
       integer :: ia,ib, it, jt
-      character(len=30) :: filn
+      character(len=64) :: filn
       complex(dblprec)  :: i
       real(dblprec), dimension(3,3) :: unit3
       real(dblprec) :: qnorm, qnorm2, polfac
@@ -454,6 +489,13 @@ contains
       ! Write S(q)
       write (filn,'(a,''q.'',a,''.out'')') trim(label),trim(simid)
       call corr_write_signcorr(nq,1,3,filn,c_k)
+
+      ! Powder (|Q|-shell) average of the static S(q)
+      if (powder_enabled(cc) .and. allocated(cc%m_k) .and. cc%sc_nsamp>0 .and. cc%sc_nensemble>0) then
+         write (filn,'(a,''q_powder.'',a,''.out'')') trim(label),trim(simid)
+         call powder_write(cc, reshape(cc%m_k,[3,nq,1]), reshape(dc%m_k,[3,nq,1]), &
+            static_norm_cc*static_norm_dc, 1, filn)
+      end if
       ! Write S(q,w) decomposed in real and imaginary parts
       if(cc%do_sc_complex=='Y') then
          write (filn,'(''c'',a,''q.'',a,''.out'')') trim(label),trim(simid)
@@ -483,6 +525,11 @@ contains
             do jt=1,nt
                write (filn,'(a,''q_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                call corr_write_signcorr(nq,1,3,filn,c_k_proj(:,it,jt,:))
+               if (powder_enabled(cc) .and. cc%sc_nsamp>0 .and. cc%sc_nensemble>0) then
+                  write (filn,'(a,''q_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
+                  call powder_write(cc, reshape(cc%m_k_proj(:,it,:),[3,nq,1]), reshape(cc%m_k_proj(:,jt,:),[3,nq,1]), &
+                     static_norm_cc*static_norm_dc, 1, filn)
+               end if
                if(cc%do_sc_complex=='Y') then
                   write (filn,'(''c'',a,''q_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                   call corr_write_compcorr(nq,1,3,filn,c_k_proj(:,it,jt,:))
@@ -638,7 +685,7 @@ contains
       !
       integer  :: iq, r, i_all, i_stat
       integer :: l, nrbin, ibin, jbin
-      character(len=30) :: filn
+      character(len=64) :: filn
       complex(dblprec)  :: i, epowqr, iqfac
       real(dblprec), dimension(3) :: cl
       complex(dblprec), dimension(3) :: cl_step, s0, sp
@@ -930,12 +977,13 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
-      integer :: iq, iw
+      integer :: iq, iw, nw_out
 
+      nw_out = sc_nw_print(nw, w_arr)
       open(ofileno, file=filn)
       if (print_real_w .and. present(w_arr))  then
          if (nelem==9) then
@@ -947,7 +995,7 @@ contains
                "#    iq    q_x        q_y      q_x             w(Hz)             |S_xx|          |S_yy|          |S_zz|         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(Nw/2,1)
+            do iw=1,nw_out
                write (ofileno,10015) iq,q(1,iq), q(2,iq),q(3,iq),w_arr(iw), &
                   abs(corr_out(:,iq,iw)),abs(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -962,7 +1010,7 @@ contains
                "#    iq    q_x        q_y      q_x        qw           |S_xx|          |S_yy|          |S_zz|         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(Nw/2,1)
+            do iw=1,nw_out
                write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, &
                   abs(corr_out(:,iq,iw)),abs(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -982,18 +1030,19 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
-      integer :: iq, iw
+      integer :: iq, iw, nw_out
 
+      nw_out = sc_nw_print(nw, w_arr)
       open(ofileno, file=filn)
       if (print_real_w .and. present(w_arr))  then
          write (ofileno,'(a)') &
             "#    iq    q_x        q_y        q_z            w(Hz)           Re(S_xx)        Re(S_yy)        Re(S_zz)       ||S_diag||_2          Tr(S)"
          do iq=1,Nq
-            do iw=1,max(Nw/2,1)
+            do iw=1,nw_out
                write (ofileno,10015) iq,q(1,iq), q(2,iq),q(3,iq),w_arr(iw), &
                   real(corr_out(:,iq,iw)),abs(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec), &
                   real(sum(corr_out(:,iq,iw)))
@@ -1003,7 +1052,7 @@ contains
          write (ofileno,'(a)') &
             "#    iq    q_x        q_y        q_z        qw       Re(S_xx)        Re(S_yy)        Re(S_zz)       ||S_diag||_2          Tr(S)"
          do iq=1,Nq
-            do iw=1,max(Nw/2,1)
+            do iw=1,nw_out
                write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, &
                   real(corr_out(:,iq,iw)),abs(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec), &
                   real(sum(corr_out(:,iq,iw)))
@@ -1024,7 +1073,7 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
@@ -1051,12 +1100,13 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
-      integer :: iq, iw
+      integer :: iq, iw, nw_out
 
+      nw_out = sc_nw_print(nw, w_arr)
       open(ofileno, file=filn)
       if (print_real_w .and. present(w_arr))  then
          if (nelem==9) then
@@ -1068,7 +1118,7 @@ contains
                "#    iq    q_x        q_y      q_x             w(Hz)           Re(S_xx)        Re(S_yy)        Re(S_zz)         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(1,Nw/2)
+            do iw=1,nw_out
                write (ofileno,10015) iq,q(1,iq), q(2,iq),q(3,iq),w_arr(iw), &
                   real(corr_out(:,iq,iw)),real(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -1083,7 +1133,7 @@ contains
                "#    iq    q_x        q_y      q_x          qw       Re(S_xx)        Re(S_yy)        Re(S_zz)         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(1,Nw/2)
+            do iw=1,nw_out
                write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, &
                   real(corr_out(:,iq,iw)),real(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -1103,12 +1153,13 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
-      integer :: iq, iw
+      integer :: iq, iw, nw_out
 
+      nw_out = sc_nw_print(nw, w_arr)
       open(ofileno, file=filn)
       if (print_real_w .and. present(w_arr))  then
          if (nelem==9) then
@@ -1120,7 +1171,7 @@ contains
                "#    iq    q_x        q_y      q_x            w(Hz)         Im(S_xx)        Im(S_yy)        Im(S_zz)         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(1,Nw/2)
+            do iw=1,nw_out
                write (ofileno,10015) iq,q(1,iq), q(2,iq),q(3,iq),w_arr(iw), &
                   aimag(corr_out(:,iq,iw))!,real(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -1135,7 +1186,7 @@ contains
                "#    iq    q_x        q_y      q_x          iw       Im(S_xx)        Im(S_yy)        Im(S_zz)         |S|      "
          end if
          do iq=1,Nq
-            do iw=1,max(1,Nw/2)
+            do iw=1,nw_out
                write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, &
                   aimag(corr_out(:,iq,iw))!,real(sum(conjg(corr_out(:,iq,iw))*corr_out(:,iq,iw))**0.5_dblprec)
             end do
@@ -1155,17 +1206,18 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 
-      integer :: iq, iw
+      integer :: iq, iw, nw_out
 
 
 
+      nw_out = sc_nw_print(nw, w_arr)
       open(ofileno, file=filn)
       do iq=1,Nq
-         do iw=1,max(1,Nw/2)
+         do iw=1,nw_out
             write (ofileno,10005) iq,q(1,iq), q(2,iq),q(3,iq),iw, &
                abs(corr_out(1,iq,iw)),atan2(aimag(corr_out(1,iq,iw)),real(corr_out(1,iq,iw))), &
                abs(corr_out(2,iq,iw)),atan2(aimag(corr_out(2,iq,iw)),real(corr_out(2,iq,iw))), &
@@ -1186,7 +1238,7 @@ contains
       integer, intent(in) :: nq
       integer, intent(in) :: nw
       integer, intent(in) :: nelem
-      character(len=30) :: filn
+      character(len=*), intent(in) :: filn
       complex(dblprec), dimension(nelem,nq,nw) :: corr_out
       real(dblprec), dimension(nw), intent(in), optional :: w_arr
 

@@ -13,6 +13,7 @@ module Omegas
    !
    integer :: sc_window_fun  !< Choice of FFT window function (1=box, 2=Hann, 3=Hamming, 4=Blackman-Harris)
    logical :: print_real_w 
+   real(dblprec) :: sc_print_emax = -1.0_dblprec !< Upper energy (meV) for S(q,w) output files (<=0: up to the Nyquist frequency)
    
    public
 
@@ -103,6 +104,31 @@ contains
 !> @brief Window function factor for the different types of windowing
 !> @author Anders Bergman
 !------------------------------------------------------------------------------------
+!---------------------------------------------------------------------------------
+!> @brief Number of frequencies to write to S(q,w) output files
+!> @details By default the positive half of the frequency mesh (up to the
+!> Nyquist frequency) is written. If `sc_print_emax` (meV) is positive, the
+!> output is truncated further at that energy. Only output is affected; the
+!> sampling and transforms are unchanged.
+!---------------------------------------------------------------------------------
+integer function sc_nw_print(nw, w_arr)
+   use Constants, only : hbar_mev
+   implicit none
+   integer, intent(in) :: nw
+   real(dblprec), dimension(nw), intent(in), optional :: w_arr
+   integer :: iw
+
+   sc_nw_print = max(1, nw/2)
+   if (sc_print_emax > 0.0_dblprec .and. present(w_arr) .and. nw > 1) then
+      do iw = 1, sc_nw_print
+         if (hbar_mev*w_arr(iw) > sc_print_emax) then
+            sc_nw_print = max(1, iw-1)
+            exit
+         end if
+      end do
+   end if
+end function sc_nw_print
+
 real(dblprec) function sc_window_fac(sc_window_fun,step,nstep)
 
    use Constants, only : pi

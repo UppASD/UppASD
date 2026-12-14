@@ -503,7 +503,7 @@ contains
       integer, intent(in) :: nelem
       real(dblprec), dimension(nw) :: w
       complex(dblprec), dimension(nelem,nq,nw), intent(in) :: corr_out
-      character(len=30), intent(in) :: filn !< Name of simulation
+      character(len=*), intent(in) :: filn !< Output file name
       !
       real(dblprec), dimension(:,:), allocatable :: magnon_dos !< Magnon density of states
       integer :: iq,iw, ielem, i_stat, i_all

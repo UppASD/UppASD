@@ -19,6 +19,8 @@ module Correlation_type
       character(len=1) :: do_qt_traj   !< Measure time trajectory of S(q,t) (Y/N)
       character(len=1) :: do_connected !< Perform the connected part S(q,w)
       character(len=1) :: sc_average   !< Averaging of S(q,w): (F)ull, (E)ven, or (N)one
+      character(len=1) :: sc_powder    !< Bin S(q) and S(q,w) in |Q| shells: (N)o, (Y)es, (O)nly powder output
+      real(dblprec) :: sc_powder_dq    !< Width of |Q| bins (1/Angstrom, or 2pi/alat); <=0 gives the grid resolution
 
       character(len=2) :: label        !< Label for the correlation type (sc, uc)
       integer :: sc_sep                !< Separation between sampling of C(q)

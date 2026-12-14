@@ -1094,9 +1094,13 @@ contains
       ! 
       i=max(nstep,mcnstep)
       ! Set up q-point grid if real space correlation function is to be calculated
+         call set_q_units(alat, alat_is_explicit, N1, N2, N3, C1, C2, C3)
          if (qpoints == 'C' .or. qpoints == 'P' .or. qpoints == 'A'.or.qpoints=='X'.or.qpoints=='H') then
             write (*,'(1x,a)') "Set up q-vectors"
             call setup_qcoord(N1, N2, N3, C1, C2, C3)
+         else if (qpoints == 'R') then
+            write (*,'(1x,a)') "Set up commensurate q-vectors in a |Q| sphere"
+            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3)
          else if(qpoints == 'F' .or. qpoints == 'D' .or. qpoints=='I' .or. qpoints=='B' .or. qpoints == 'G') then
             write (*,'(1x,a)') "Read q-vectors"
             call read_q(C1, C2, C3)
