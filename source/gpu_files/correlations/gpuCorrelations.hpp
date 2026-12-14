@@ -56,15 +56,12 @@ private:
     blocksQW blQ;
     blocksQW blW;
     blocksQWproj blQproj;
-    blocksQWproj blWproj;
     blocksQWproj blQprojch;
-    blocksQWproj blWprojch;
     dim3 threads;
 
     GpuTensor<real, 1> r_mid;
     GpuTensor<real, 2> q;
     GpuTensor<real, 2> coord;
-    GpuTensor<real, 1> dt;   // device dt/w retained for the projected transform path
     GpuTensor<real, 1> w;
     Tensor<real, 1> dt_cpu;
     Tensor<real, 1> sc_step_arr_cpu;  // Host buffer for sc_step array bookkeeping
@@ -99,13 +96,21 @@ public:
 
 private:
     void measure_SC(std::size_t mstep);
-    void measure_SC_proj(std::size_t mstep, SC_proj& scp, blocksQWproj blQp, char sc_type, unsigned int& t_cur_local);
+    void measure_SC_proj(std::size_t mstep, SC_proj& scp, const blocksQWproj& blQp, char sc_type, unsigned int& t_cur_local);
+    // Kernel launches, batched over q to respect the y/z grid limit
+    void launchSqSum();
+    void launchSqProj(SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot, unsigned int flag);
 
     void flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelations);
-    void flush_SC_proj(std::size_t mstep, char p, int nproj, hostCorrelations& cpuCorrelations, SC_proj& scp, blocksQWproj blWp, char sc_type);
+    void flush_SC_proj(char p, hostCorrelations& cpuCorrelations, SC_proj& scp, char sc_type, unsigned int t_cur_local);
 
     // M4 helpers (base S(q,t) chunked path)
     void streamChunkToHost(unsigned int base, unsigned int count);   // device qt chunk -> host m_kt
     void accumulateChunkToQw(unsigned int base, unsigned int count); // fold qt chunk into device qw
+
+    // Projected S(q,t) chunked path (same scheme as M4)
+    void advanceProjChunk(SC_proj& scp, unsigned int& t_cur_local);
+    void accumulateProjChunk(SC_proj& scp, unsigned int base, unsigned int count);
+    void streamProjChunk(SC_proj& scp, unsigned int base, unsigned int count);
 
 };

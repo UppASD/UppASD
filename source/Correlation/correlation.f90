@@ -243,6 +243,8 @@ contains
       cc%do_sc_list   = 'N'
       cc%do_qt_traj   = 'N'
       cc%sc_average = 'N'
+      cc%do_proj = 'N'
+      cc%do_projch = 'N'
       cc%sc_powder = 'N'
       cc%sc_powder_dq = -1.0_dblprec
       cc%sc_local_axis_mix = 0.0_dblprec

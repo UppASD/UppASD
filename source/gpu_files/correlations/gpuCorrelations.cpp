@@ -16,6 +16,27 @@
 #include "gpuParallelizationHelper.hpp"
 
 namespace {
+// Effective projection mode. Mirrors the Fortran path: static projected
+// correlations are sampled only when the base static S(q) is (do_sc C/Y), and
+// dynamic ones only when the base S(q,w) is (do_sc Q/Y). 'T' (S(q,t) only) is
+// sampled as dynamic. Returns 'C', 'Q', 'Y' or 'N'.
+char effectiveProjMode(char p, char sc) {
+    const bool stat = (p == 'C' || p == 'Y') && (sc == 'C' || sc == 'Y');
+    const bool dyn  = (p == 'Q' || p == 'T' || p == 'Y') && (sc == 'Q' || sc == 'Y');
+    if (stat && dyn) return 'Y';
+    if (stat) return 'C';
+    if (dyn) return 'Q';
+    return 'N';
+}
+
+template <index_t dim, typename TA, typename TB>
+bool sameExtents(const Tensor<TA, dim>& a, const GpuTensor<TB, dim>& b) {
+    if (a.data() == nullptr) return false;
+    for (index_t d = 0; d < dim; ++d)
+        if (a.extent(d) != b.extent(d)) return false;
+    return true;
+}
+
 template <index_t dim>
 void copy_to_fortran(const Tensor<cpu_complex, dim>& source,
                      fortran_complex* destination) {
@@ -34,8 +55,8 @@ GpuCorrelations::GpuCorrelations(const Flag Flags, const SimulationParameters Si
 , mmom(gpuLattice.mmom)
 , workStream(ParallelizationHelperInstance.getWorkStream())
 , do_sc(Flags.do_sc)
-, do_proj(Flags.do_sc_proj)
-, do_projch(Flags.do_sc_projch)
+, do_proj(effectiveProjMode(Flags.do_sc_proj, Flags.do_sc))
+, do_projch(effectiveProjMode(Flags.do_sc_projch, Flags.do_sc))
 , sc_step(SimParam.sc_step)
 , sc_sep(SimParam.sc_sep)
 , N(SimParam.N)
@@ -58,13 +79,11 @@ GpuCorrelations::GpuCorrelations(const Flag Flags, const SimulationParameters Si
 , blQ(N, M, nq, numThreads, maxBlocks)
 , blW(N, M, nq, sc_max_nstep, nw, numThreads, maxBlocks)
 , blQproj(N, M, nq, NT, numThreads, maxBlocks)
-, blWproj(N, M, nq, sc_max_nstep, nw, NT, numThreads, maxBlocks)
 , blQprojch(N, M, nq, Nchmax, numThreads, maxBlocks)
-, blWprojch(N, M, nq, sc_max_nstep, nw, Nchmax, numThreads, maxBlocks)
 , m_kt_host(nullptr)
 , sc(do_sc, nw, nq, chunk_len, numThreads, blQ)
-, sc_proj(do_proj, nw, nq, sc_max_nstep, NT, cpuCorrelations.atype, numThreads, blQproj, blWproj)
-, sc_projch(do_projch, nw, nq, sc_max_nstep, Nchmax, cpuCorrelations.achtype, numThreads, blQprojch, blWprojch)
+, sc_proj(do_proj, nw, nq, chunk_len, NT, cpuCorrelations.atype, numThreads, blQproj)
+, sc_projch(do_projch, nw, nq, chunk_len, Nchmax, cpuCorrelations.achtype, numThreads, blQprojch)
 
 {
     isallocated = 0; 
@@ -94,9 +113,28 @@ std::size_t GpuCorrelations::estimateBytes(const Flag& Flags, const SimulationPa
         const std::size_t chunk = std::min<std::size_t>(64, SimParam.sc_max_nstep ? SimParam.sc_max_nstep : 1);
         bytes += 3 * SimParam.nq * chunk * sizeof(gpu_complex);      // qt(3,nq,chunk_len)
         bytes += 3 * SimParam.nq * SimParam.nw * sizeof(gpu_complex);// qw(3,nq,nw)
-        bytes += SimParam.sc_max_nstep * sizeof(real);              // device dt (proj path)
         bytes += SimParam.nw * sizeof(real);                        // device w
     }
+    // Partial-sum scratch q_block(3*x, nq) of the base path
+    {
+        const blocksQW bq(SimParam.N, SimParam.M, SimParam.nq, 256, 1024);
+        bytes += 3ull * bq.x * SimParam.nq * sizeof(gpu_complex);
+    }
+    // Projected paths: q_block(3*x,nproj,nq), q(3,nproj,nq), qt chunk and qw
+    auto projBytes = [&](char mode, std::size_t nproj) -> std::size_t {
+        if (mode == 'N' || nproj == 0) return 0;
+        const blocksQWproj bp(SimParam.N, SimParam.M, SimParam.nq, nproj, 256, 1024);
+        std::size_t b = 3ull * bp.blocksNum * nproj * SimParam.nq * sizeof(gpu_complex);
+        b += SimParam.N * sizeof(int);                                      // aproj
+        if (mode == 'C' || mode == 'Y') b += 3ull * nproj * SimParam.nq * sizeof(gpu_complex);
+        if (mode == 'Q' || mode == 'Y') {
+            const std::size_t chunk = std::min<std::size_t>(64, SimParam.sc_max_nstep ? SimParam.sc_max_nstep : 1);
+            b += 3ull * nproj * SimParam.nq * (chunk + SimParam.nw) * sizeof(gpu_complex);
+        }
+        return b;
+    };
+    bytes += projBytes(effectiveProjMode(Flags.do_sc_proj, Flags.do_sc), SimParam.NT);
+    bytes += projBytes(effectiveProjMode(Flags.do_sc_projch, Flags.do_sc), SimParam.Nchmax);
     return bytes;
 }
 
@@ -122,12 +160,25 @@ bool GpuCorrelations::initiate(const Flag Flags, const SimulationParameters SimP
         if ((do_sc == 'Q') || (do_sc == 'Y')) {
             dt_cpu.AllocateHost(static_cast <long int>(sc_max_nstep));
             sc_step_arr_cpu.AllocateHost(static_cast <long int>(sc_max_nstep));
-            // Device dt/w are used only by the projected transform path (kept on device).
-            dt.Allocate(static_cast <long int>(sc_max_nstep));
+            // Pinned host memory is not initialized: give every slot the constant
+            // sampling interval used on the GPU path.
+            for (index_t i = 0; i < dt_cpu.extent(0); ++i) dt_cpu(i) = delta_t * sc_step;
+            for (index_t i = 0; i < sc_step_arr_cpu.extent(0); ++i) sc_step_arr_cpu(i) = static_cast<real>(sc_step);
             w.Allocate(static_cast <long int>(nw));
             w.copy_sync(cpuCorrelations.w);
             // M4: destination for streamed S(q,t) chunks (host m_kt owned by Fortran).
             m_kt_host = const_cast<cpu_complex*>(cpuCorrelations.m_kt.data());
+            // Same for the projected S(q,t) chunks, when the host buffers exist
+            // with the expected (3, nproj, nq, sc_max_nstep) layout.
+            auto hostQt = [&](const Tensor<cpu_complex, 4>& h, std::size_t nproj) -> cpu_complex* {
+                if (h.data() == nullptr) return nullptr;
+                if (static_cast<std::size_t>(h.extent(0)) != 3 || static_cast<std::size_t>(h.extent(1)) != nproj ||
+                    static_cast<std::size_t>(h.extent(2)) != nq || static_cast<std::size_t>(h.extent(3)) != sc_max_nstep)
+                    return nullptr;
+                return const_cast<cpu_complex*>(h.data());
+            };
+            if (do_proj == 'Q' || do_proj == 'Y') sc_proj.host_qt = hostQt(cpuCorrelations.m_kt_proj, NT);
+            if (do_projch == 'Q' || do_projch == 'Y') sc_projch.host_qt = hostQt(cpuCorrelations.m_kt_projch, Nchmax);
         }
 
         isallocated = 1;
@@ -148,7 +199,6 @@ void GpuCorrelations::release() {
         coord.Free();
         q.Free();
         if ((do_sc == 'Q') || (do_sc == 'Y')) {
-            dt.Free();
             w.Free();
             dt_cpu.FreeHost();
             sc_step_arr_cpu.FreeHost();
@@ -163,22 +213,16 @@ void GpuCorrelations::release() {
 }
 
 void GpuCorrelations::measure(std::size_t mstep){
-    int bl;
     measure_SC(mstep);
+    // GPUSqProjSum writes every q_block entry that the final sums read, so the
+    // scratch needs no clearing between samples.
     if((do_proj == 'C')||(do_proj == 'Q')||(do_proj == 'Y')){
-        bl = (3 * nq *NT + numThreads - 1) / numThreads;
-        setZero<3> <<<bl, numThreads, 0, workStream>>> (sc_proj.q_block, 3 * blQproj.blocksNum * nq * NT);
         measure_SC_proj(mstep, sc_proj, blQproj, do_proj, t_cur_proj);
-
     }
 
     if((do_projch == 'C')||(do_projch == 'Q')||(do_projch == 'Y')){
-        bl = (3 * nq *Nchmax + numThreads - 1) / numThreads;
-        setZero<3> <<<bl, numThreads, 0, workStream>>> (sc_projch.q_block, 3 * blQprojch.blocksNum * nq * Nchmax);
-        measure_SC_proj(mstep, sc_projch, blQprojch, do_projch, t_cur_projch);     
+        measure_SC_proj(mstep, sc_projch, blQprojch, do_projch, t_cur_projch);
     }
-    
-
 }
 
 void GpuCorrelations::flushCorrelations(hostCorrelations& cpuCorrelations, std::size_t mstep) {
@@ -187,12 +231,12 @@ void GpuCorrelations::flushCorrelations(hostCorrelations& cpuCorrelations, std::
     GPU_STREAM_SYNC(workStream);
     flush_SC(mstep, cpuCorrelations);
     if((do_proj == 'C')||(do_proj == 'Q')||(do_proj == 'Y')){
-        flush_SC_proj(mstep, 'p', NT, cpuCorrelations, sc_proj, blWproj, do_proj);
+        flush_SC_proj('p', cpuCorrelations, sc_proj, do_proj, t_cur_proj);
 
     }
 
     if((do_projch == 'C')||(do_projch == 'Q')||(do_projch == 'Y')){
-        flush_SC_proj(mstep, 'c', Nchmax, cpuCorrelations, sc_projch, blWprojch, do_projch);
+        flush_SC_proj('c', cpuCorrelations, sc_projch, do_projch, t_cur_projch);
         
     }
     
@@ -209,7 +253,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
     case 'C':
         if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
             if(gpuTestHooks().traceStaticSq) std::printf("GPU_TEST_STATIC_SQ_STEP %zu\n", curstep);
-            GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
+            launchSqSum();
             GPUSqFinalSum_stat <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, blQ.x);
             n_samples++;
         }
@@ -232,7 +276,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
             
             // Kernel writes to m_kt(:,:, t_cur % chunk_len); streamed to host in slabs.
             unsigned int slot = static_cast<unsigned int>(t_cur % chunk_len);
-            GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
+            launchSqSum();
             GPUSqFinalSum_dyn <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.qt, blQ.x, slot);
             t_cur++;  // Increment AFTER writing to that time slice
             if ((t_cur % chunk_len) == 0) {   // chunk full: fold into qw, stream to host, recycle
@@ -259,7 +303,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
             }
 
             unsigned int slot = static_cast<unsigned int>(t_cur % chunk_len);
-            GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
+            launchSqSum();
             GPUSqFinalSum_both <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, sc.qt, blQ.x, slot, both_flag);
             t_cur++;
             n_samples++;
@@ -283,7 +327,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
             }
 
             unsigned int slot = static_cast<unsigned int>(t_cur % chunk_len);
-            GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
+            launchSqSum();
             GPUSqFinalSum_both <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, sc.qt, blQ.x, slot, both_flag);
             t_cur++;
             if ((t_cur % chunk_len) == 0) {
@@ -300,7 +344,7 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
             // Static-only sample: writes sc.q only (both_flag==0 skips the qt slice),
             // so it neither advances t_cur nor touches the chunk. slot is unused here.
             unsigned int slot = static_cast<unsigned int>(t_cur % chunk_len);
-            GPUSqSum <<<blQ.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N);
+            launchSqSum();
             GPUSqFinalSum_both <<<nq, maxBlocks, 0, workStream>>> (sc.q_block, sc.q, sc.qt, blQ.x, slot, both_flag);
             n_samples++;
         }
@@ -310,88 +354,98 @@ void GpuCorrelations::measure_SC(std::size_t mstep) {
 
 }
 
-void GpuCorrelations::measure_SC_proj(std::size_t mstep, SC_proj& scp, blocksQWproj blQp, char sc_type, unsigned int& t_cur_local) {
-    
-    std::size_t curstep = mstep;
+void GpuCorrelations::launchSqSum() {
+    forEachQBatch(nq, [&](unsigned int qOff, unsigned int nb) {
+        const dim3 b(blQ.x, nb, 1);
+        GPUSqSum <<<b, threads, 0, workStream>>> (emomM, coord, q, r_mid, sc.q_block, blQ.tasks, N, qOff);
+    });
+}
+
+// kind: 0 = static only, 1 = dynamic only (slot), 2 = both kernels with both_flag
+void GpuCorrelations::launchSqProj(SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot, unsigned int flag) {
+    forEachQBatch(nq, [&](unsigned int qOff, unsigned int nb) {
+        const dim3 bs(blQp.x, blQp.y, nb);
+        const dim3 bf(blQp.blocksFin.x, nb, 1);
+        GPUSqProjSum <<<bs, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N, qOff);
+        if (kind == 0)
+            GPUSqProjFinalSum_stat <<<bf, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, blQp.x, qOff);
+        else if (kind == 1)
+            GPUSqProjFinalSum_dyn <<<bf, maxBlocks, 0, workStream>>> (scp.q_block, scp.qt, blQp.x, slot, qOff);
+        else
+            GPUSqProjFinalSum_both <<<bf, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, scp.qt, blQp.x, slot, flag, qOff);
+    });
+}
+
+// Projected sampling. The sample conditions are those of measure_SC, so the
+// projected samples line up with the base ones; the sample count (n_samples)
+// and the time bookkeeping (dt_cpu, sc_step_arr_cpu) are kept by measure_SC only.
+void GpuCorrelations::measure_SC_proj(std::size_t mstep, SC_proj& scp, const blocksQWproj& blQp, char sc_type, unsigned int& t_cur_local) {
+
+    const std::size_t curstep = mstep;
+    const bool static_step = curstep > 0 && ((curstep - 1) % sc_sep) == 0;
+    const bool dyn_step = ((curstep % sc_step) == 0) && t_cur_local < static_cast<unsigned int>(sc_max_nstep);
+    const unsigned int slot = static_cast<unsigned int>(t_cur_local % chunk_len);
+
     switch (sc_type) {
     case 'C':
-        if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
-            GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
-            GPUSqProjFinalSum_stat <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, blQp.x);
-            n_samples++;
-        }
+        if (static_step) launchSqProj(scp, blQp, 0, 0, 0);
         break;
 
     case 'Q':
-        if ((curstep % sc_step) == 0 && t_cur_local < static_cast<unsigned int>(sc_max_nstep)) {
-            // printf("[GPU-SAMPLE Q] mstep=%zu, curstep=%zu, condition: (curstep %% sc_step)==0, t_cur=%u (max=%u)\n", 
-            //        mstep, curstep, t_cur, sc_max_nstep);
-            
-            // Record metadata BEFORE kernel call (mirrors Fortran: increment then record)
-            if (t_cur_local < static_cast<unsigned int>(dt_cpu.extent(0))) {
-                dt_cpu(int(t_cur_local)) = delta_t * sc_step;  // Record time step at current index
-
-            }
-            if (t_cur_local < static_cast<unsigned int>(sc_step_arr_cpu.extent(0))) {
-                sc_step_arr_cpu(int(t_cur_local)) = static_cast<real>(sc_step);  // Record step width
-
-            }
-            
-            // Kernel writes to m_kt(:,:,t_cur)
-            GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
-            GPUSqProjFinalSum_dyn <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.qt, blQp.x, t_cur_local);
-            t_cur_local++;  // Increment AFTER writing to that time slice
-        } else {
-            if ((curstep % sc_step) == 0) {
-            }
+        if (dyn_step) {
+            launchSqProj(scp, blQp, 1, slot, 0);
+            advanceProjChunk(scp, t_cur_local);
         }
         break;
 
     case 'Y':
-        if (((curstep % sc_step) == 0) && curstep > 0 && ((curstep - 1) % sc_sep) == 0 &&
-            t_cur_local < static_cast<unsigned int>(sc_max_nstep)) {
-            both_flag = 2;
-
-            // Record metadata for time-domain sample
-            if (t_cur_local < static_cast<unsigned int>(dt_cpu.extent(0))) {
-                dt_cpu(int(t_cur_local)) = delta_t * sc_step;
-            }
-            if (t_cur_local < static_cast<unsigned int>(sc_step_arr_cpu.extent(0))) {
-                sc_step_arr_cpu(int(t_cur_local)) = static_cast<real>(sc_step);
-            }
-            
-            GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
-            GPUSqProjFinalSum_both <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, scp.qt, blQp.x, t_cur_local, both_flag);
-            t_cur_local++;
-            n_samples++;
-
+        if (dyn_step && static_step) {
+            launchSqProj(scp, blQp, 2, slot, 2);
+            advanceProjChunk(scp, t_cur_local);
         }
-        else if ((curstep % sc_step) == 0 && t_cur_local < static_cast<unsigned int>(sc_max_nstep)) {
-            both_flag = 1;
-
-            // Record metadata for time-domain sample
-            if (t_cur_local < static_cast<unsigned int>(dt_cpu.extent(0))) {
-                dt_cpu(int(t_cur_local)) = delta_t * sc_step;
-            }
-            if (t_cur_local < static_cast<unsigned int>(sc_step_arr_cpu.extent(0))) {
-                sc_step_arr_cpu(int(t_cur_local)) = static_cast<real>(sc_step);
-            }
-            
-            GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
-            GPUSqProjFinalSum_both <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, scp.qt, blQp.x, t_cur_local, both_flag);
-            t_cur_local++;
+        else if (dyn_step) {
+            launchSqProj(scp, blQp, 2, slot, 1);
+            advanceProjChunk(scp, t_cur_local);
         }
-        else if (curstep > 0 && ((curstep - 1) % sc_sep) == 0) {
-            both_flag = 0;
-
-            GPUSqProjSum <<<blQp.blocks, threads, 0, workStream>>> (emomM, coord, q, r_mid, scp.aproj, scp.q_block, blQp.tasks, N);
-            GPUSqProjFinalSum_both <<<blQp.blocksFin, maxBlocks, 0, workStream>>> (scp.q_block, scp.q, scp.qt, blQp.x, t_cur_local, both_flag);
-            n_samples++;
+        else if (static_step) {
+            launchSqProj(scp, blQp, 2, slot, 0);
         }
         break;
+    }
+}
 
-    }    
+// Advance the projected time index; when the device chunk is full, fold it into
+// qw, stream it to the host S(q,t) buffer and recycle it.
+void GpuCorrelations::advanceProjChunk(SC_proj& scp, unsigned int& t_cur_local) {
+    t_cur_local++;
+    if ((t_cur_local % chunk_len) == 0) {
+        const unsigned int base = t_cur_local - static_cast<unsigned int>(chunk_len);
+        accumulateProjChunk(scp, base, static_cast<unsigned int>(chunk_len));
+        streamProjChunk(scp, base, static_cast<unsigned int>(chunk_len));
+        scp.qt.zeros();   // the final-sum kernels accumulate with +=
+    }
+}
 
+void GpuCorrelations::accumulateProjChunk(SC_proj& scp, unsigned int base, unsigned int count) {
+    if (count == 0) return;
+    const std::size_t nelem = static_cast<std::size_t>(scp.qt.extent(0)) * scp.qt.extent(1) * scp.qt.extent(2);
+    const std::size_t total = nelem * nw;
+    const std::size_t want = (total + numThreads - 1) / numThreads;
+    const unsigned int blocks = static_cast<unsigned int>(std::min<std::size_t>(want, std::size_t(1) << 24));
+    const real dt_sample = delta_t * static_cast<real>(sc_step);
+    GPUSwChunkAccumFlat <<<blocks, numThreads, 0, workStream>>> (
+        scp.qt.data(), scp.qw.data(), w.data(), nelem, static_cast<unsigned int>(nw),
+        count, base, dt_sample, static_cast<int>(sc_max_nstep), static_cast<int>(sc_window_fun));
+}
+
+void GpuCorrelations::streamProjChunk(SC_proj& scp, unsigned int base, unsigned int count) {
+    if (scp.host_qt == nullptr || count == 0) return;
+    GPU_STREAM_SYNC(workStream);
+    const std::size_t nelem = static_cast<std::size_t>(scp.qt.extent(0)) * scp.qt.extent(1) * scp.qt.extent(2);
+    GPU_MEMCPY(scp.host_qt + static_cast<std::size_t>(base) * nelem,
+               scp.qt.data(),
+               static_cast<std::size_t>(count) * nelem * sizeof(gpu_complex),
+               GPU_MEMCPY_DEVICE_TO_HOST);
 }
 
 
@@ -468,142 +522,25 @@ void GpuCorrelations::flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelati
     
 }
 
-void GpuCorrelations::flush_SC_proj(std::size_t mstep, char p, int nproj, hostCorrelations& cpuCorrelations, SC_proj& scp, blocksQWproj blWp, char sc_type) {
-    int tasks;
-    
-    switch (sc_type) {
-    case 'C': {
-        if (p == 'p')
-        cpuCorrelations.m_k_proj.copy_sync(scp.q);
-         
-        else if (p == 'c')
-        cpuCorrelations.m_k_projch.copy_sync(scp.q);
-        break;
-    }
+void GpuCorrelations::flush_SC_proj(char p, hostCorrelations& cpuCorrelations, SC_proj& scp, char sc_type, unsigned int t_cur_local) {
+    Tensor<cpu_complex, 3>& host_q  = (p == 'p') ? cpuCorrelations.m_k_proj  : cpuCorrelations.m_k_projch;
+    Tensor<cpu_complex, 4>& host_qw = (p == 'p') ? cpuCorrelations.m_kw_proj : cpuCorrelations.m_kw_projch;
 
-    case 'Q': {
-        // Copy time step data to GPU
-        dt.copy_sync(dt_cpu);
-        tasks =  blWp.tasks;
-        //printf("bl = %i, tasks = %i, real = %i\n", blWp.tasks, tasks, 3*NT*sc_max_nstep);
-        //const GpuTensor<thrust::complex<real>, 4> sq, const GpuTensor<real, 1> dt, const GpuTensor<real, 1> w, GpuTensor<thrust::complex<real>, 4> scblock, unsigned int blokN, int tasks, unsigned int tSize, unsigned int nq, int sc_max_nstep, int sc_window_fun
-        // Compute partial S(q,ω) from S(q,t) using Fourier transform
-        GPUSwProjSum <<<blWp.blocks, threads, 0, workStream>>> (scp.qt, dt, w, scp.w_block, blWp.blocksNum, tasks, sc_max_nstep, nq, sc_max_nstep, sc_window_fun);
-        GPUSwProjFinalSum <<<blWp.blocksFin, maxBlocks, 0, workStream>>> (scp.w_block, scp.qw, blWp.blocksNum, nq);
+    if (sc_type == 'Q' || sc_type == 'Y') {
+        // Fold and stream the final partial chunk, then transfer S(q,w)
+        const unsigned int partial = static_cast<unsigned int>(t_cur_local % chunk_len);
+        if (partial > 0) {
+            const unsigned int base = t_cur_local - partial;
+            accumulateProjChunk(scp, base, partial);
+            streamProjChunk(scp, base, partial);
+        }
         GPU_STREAM_SYNC(workStream);
-        
-        // Transfer time-domain correlations for Fortran reference
-        if (p == 'p'){
-            if (scp.qt.extent(0) == cpuCorrelations.m_kt_proj.extent(0) &&
-                scp.qt.extent(1) == cpuCorrelations.m_kt_proj.extent(1) &&
-                scp.qt.extent(2) == cpuCorrelations.m_kt_proj.extent(2) &&
-                scp.qt.extent(3) == cpuCorrelations.m_kt_proj.extent(3)) {
-
-                cpuCorrelations.m_kt_proj.copy_sync(scp.qt);
-                //cpuCorrelations.sc_tidx = static_cast<int>(scp.qt.extent(2));
-            }
-                    // Transfer frequency-domain correlations (m_kw)
-            if (scp.qw.extent(0) == cpuCorrelations.m_kw_proj.extent(0) &&
-                scp.qw.extent(1) == cpuCorrelations.m_kw_proj.extent(1) &&
-                scp.qw.extent(2) == cpuCorrelations.m_kw_proj.extent(2) &&
-                scp.qw.extent(3) == cpuCorrelations.m_kw_proj.extent(3)) {
-                cpuCorrelations.m_kw_proj.copy_sync(scp.qw);
-                //printf("gpu projected %.4lf, %.4lf\n", 
-                            //cpuCorrelations.m_kw_proj[0].real(),cpuCorrelations.m_kw_proj[10].real());
-            }
-        }
-        else if (p == 'c'){                
-            if (scp.qt.extent(0) == cpuCorrelations.m_kt_projch.extent(0) &&
-                scp.qt.extent(1) == cpuCorrelations.m_kt_projch.extent(1) &&
-                scp.qt.extent(2) == cpuCorrelations.m_kt_projch.extent(2) &&
-                scp.qt.extent(3) == cpuCorrelations.m_kt_projch.extent(3)) {
-
-                cpuCorrelations.m_kt_projch.copy_sync(scp.qt);
-                //cpuCorrelations.sc_tidx = static_cast<int>(scp.qt.extent(2));
-            }
-            if (scp.qw.extent(0) == cpuCorrelations.m_kw_projch.extent(0) &&
-                scp.qw.extent(1) == cpuCorrelations.m_kw_projch.extent(1) &&
-                scp.qw.extent(2) == cpuCorrelations.m_kw_projch.extent(2)) {
-                cpuCorrelations.m_kw_projch.copy_sync(scp.qw);
-            }
-        }
-        
-        break;
+        if (sameExtents(host_qw, scp.qw)) host_qw.copy_sync(scp.qw);
     }
 
-    case 'Y': {
-        // Copy time step data to GPU
-        dt.copy_sync(dt_cpu);
-        
-        // Compute partial S(q,ω) from S(q,t) using Fourier transform
-        tasks = blWp.tasks;  // per-projection tasks; pInd is derived from blockIdx.x in the kernel
-
-        GPUSwProjSum <<<blWp.blocks, threads, 0, workStream>>> (scp.qt, dt, w, scp.w_block, blWp.blocksNum, tasks, sc_max_nstep, nq, sc_max_nstep, sc_window_fun);
-        GPUSwProjFinalSum <<<blWp.blocksFin, maxBlocks, 0, workStream>>> (scp.w_block, scp.qw, blWp.blocksNum, nq);
-        GPU_STREAM_SYNC(workStream);
-        
-        // Transfer static S(q) only when extents match host buffers
-        if (p == 'p') {
-            if (scp.q.extent(0) == cpuCorrelations.m_k_proj.extent(0) &&
-                scp.q.extent(1) == cpuCorrelations.m_k_proj.extent(1) &&
-                scp.q.extent(2) == cpuCorrelations.m_k_proj.extent(2)) {
-                cpuCorrelations.m_k_proj.copy_sync(scp.q);
-            }
-        }
-        else if (p=='c') {
-            if (scp.q.extent(0) == cpuCorrelations.m_k_projch.extent(0) &&
-                scp.q.extent(1) == cpuCorrelations.m_k_projch.extent(1) &&
-                scp.q.extent(2) == cpuCorrelations.m_k_projch.extent(2)) {
-                cpuCorrelations.m_k_projch.copy_sync(scp.q);
-            }
-        }
-        
-        if (p == 'p'){
-            if (scp.qt.extent(0) == cpuCorrelations.m_kt_proj.extent(0) &&
-                scp.qt.extent(1) == cpuCorrelations.m_kt_proj.extent(1) &&
-                scp.qt.extent(2) == cpuCorrelations.m_kt_proj.extent(2)) {
-
-                cpuCorrelations.m_kt_proj.copy_sync(scp.qt);
-                //cpuCorrelations.sc_tidx = static_cast<int>(scp.qt.extent(2));
-            }
-                    // Transfer frequency-domain correlations (m_kw)
-            if (scp.qw.extent(0) == cpuCorrelations.m_kw_proj.extent(0) &&
-                scp.qw.extent(1) == cpuCorrelations.m_kw_proj.extent(1) &&
-                scp.qw.extent(2) == cpuCorrelations.m_kw_proj.extent(2)) {
-                cpuCorrelations.m_kw_proj.copy_sync(scp.qw);
-            }
-        }
-        else if (p == 'c'){                
-            if (scp.qt.extent(0) == cpuCorrelations.m_kt_projch.extent(0) &&
-                scp.qt.extent(1) == cpuCorrelations.m_kt_projch.extent(1) &&
-                scp.qt.extent(2) == cpuCorrelations.m_kt_projch.extent(2)) {
-
-                cpuCorrelations.m_kt_projch.copy_sync(scp.qt);
-               // cpuCorrelations.sc_tidx = static_cast<int>(scp.qt.extent(2));
-            }
-            if (scp.qw.extent(0) == cpuCorrelations.m_kw_projch.extent(0) &&
-                scp.qw.extent(1) == cpuCorrelations.m_kw_projch.extent(1) &&
-                scp.qw.extent(2) == cpuCorrelations.m_kw_projch.extent(2) &&
-                scp.qw.extent(3) == cpuCorrelations.m_kw_projch.extent(3)) {
-                cpuCorrelations.m_kw_projch.copy_sync(scp.qw);
-            }
-        }
-        
-        break;
+    if (sc_type == 'C' || sc_type == 'Y') {
+        if (sameExtents(host_q, scp.q)) host_q.copy_sync(scp.q);
     }
-    
-    default: {
-        // Case C: S(q) static correlations only
-        if (p == 'p')
-            cpuCorrelations.m_k_proj.copy_sync(scp.q);
-        else if (p=='c')
-            cpuCorrelations.m_k_projch.copy_sync(scp.q);
-        break;
-    }
-
-    }  // end switch
-    
-
 }
 
 void GpuCorrelations::recordSample() {
@@ -634,7 +571,7 @@ void GpuCorrelations::publishSamplingInfo(hostCorrelations& cpuCorrelations) {
 
     // Copy the recorded delta_t values back to Fortran's deltat_corr array
     if (FortranData::deltat_corr != nullptr && dt_cpu.extent(0) > 0) {
-        std::size_t n_copy = std::min(static_cast<std::size_t>(dt_cpu.extent(0)), n_samples);
+        std::size_t n_copy = std::min(static_cast<std::size_t>(dt_cpu.extent(0)), static_cast<std::size_t>(t_cur));
         for (std::size_t i = 0; i < n_copy; i++) {
             FortranData::deltat_corr[i] = dt_cpu(int(i));
         }
@@ -642,7 +579,7 @@ void GpuCorrelations::publishSamplingInfo(hostCorrelations& cpuCorrelations) {
     
     // Copy the recorded sc_step values back to Fortran's scstep_arr array
     if (FortranData::scstep_arr != nullptr && sc_step_arr_cpu.extent(0) > 0) {
-        std::size_t n_copy = std::min(static_cast<std::size_t>(sc_step_arr_cpu.extent(0)), n_samples);
+        std::size_t n_copy = std::min(static_cast<std::size_t>(sc_step_arr_cpu.extent(0)), static_cast<std::size_t>(t_cur));
         for (std::size_t i = 0; i < n_copy; i++) {
             FortranData::scstep_arr[i] = sc_step_arr_cpu(int(i));
         }

@@ -1,0 +1,30 @@
+simid bcc2type
+ncell     3 3 3
+BC        P         P         P
+cell      1.0 0.0 0.0
+          0.0 1.0 0.0
+          0.0 0.0 1.0
+Sym       1
+posfile   ./posfile
+momfile   ./momfile
+exchange  ./jfile
+maptype   1
+alat      2.87e-10
+SDEalgh   5
+Initmag   3
+ip_mode   N
+mode      S
+temp      0.0
+Nstep     200
+damping   0.0
+timestep  1.0e-16
+plotenergy 0
+do_avrg   N
+do_sc     Y
+sc_sep    10
+sc_step   2
+sc_nstep  100
+do_sc_proj Y
+qpoints   C
+sc_window_fun 2
+do_sc_powder Y

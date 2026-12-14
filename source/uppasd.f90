@@ -1106,6 +1106,12 @@ contains
             call read_q(C1, C2, C3)
          end if
          call set_w_print_option(real_time_measure)
+         ! Chemical projections need the random-alloy type map (achtype), which
+         ! is only allocated for do_ralloy/=0
+         if (do_ralloy==0 .and. scan(sc%do_projch,'CQTY')>0) then
+            write(*,'(1x,a)') 'WARNING: do_sc_projch requires do_ralloy/=0; chemical projection disabled.'
+            sc%do_projch='N'
+         end if
          if(do_sc=='Q'.or.do_sc=='Y') then
             write (*,'(1x,a)') "Set up spin-correlation frequencies"
             call set_w(delta_t,sc)
