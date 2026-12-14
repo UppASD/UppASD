@@ -47,7 +47,7 @@ __device__ real sc_window_fac(int sc_window_fun, unsigned int step, unsigned int
     return dum;
 }
 
-__global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid, GpuTensor<gpu_complex, 2> scblock, int tasks, unsigned int N, unsigned int qOffset) {
+__global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid, GpuTensor<gpu_complex, 2> scblock, int tasks, unsigned int N, unsigned int qOffset, unsigned int mOffset) {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
     auto warp = cg::tiled_partition<GPU_WAVEFRONT_SIZE>(block);
@@ -78,7 +78,7 @@ __global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2>
         ii = id / 3;
         cInd = id % 3;
         rInd = ii % N;
-        mInd = ii / N; 
+        mInd = ii / N + mOffset; 
 
         // Calculate phase: 2 * PI * q · (r - r_mid)
         real phase = 2.0 * M_PI * (q(0, qInd) * (coord(0, rInd) - r_mid(0)) + 
@@ -223,7 +223,7 @@ __global__ void GPUSqFinalSum_stat(GpuTensor<gpu_complex, 2> scblock, GpuTensor<
     }
 }
 
-__global__ void GPUSqFinalSum_dyn(GpuTensor<gpu_complex, 2> scblock, GpuTensor<gpu_complex, 3> scsum, int numBlocks, unsigned int t_cur)
+__global__ void GPUSqFinalSum_dyn(GpuTensor<gpu_complex, 2> scblock, GpuTensor<gpu_complex, 3> scsum, int numBlocks, unsigned int t_cur, unsigned int cOff)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -286,9 +286,9 @@ __global__ void GPUSqFinalSum_dyn(GpuTensor<gpu_complex, 2> scblock, GpuTensor<g
 
     if (tid_in_block == 0) {
             // sc_qt_gpu is now (3, nq, sc_max_nstep) so index is (component, qInd, t_cur)
-            scsum(0, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
-            scsum(1, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
-            scsum(2, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
+            scsum(cOff + 0, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
+            scsum(cOff + 1, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
+            scsum(cOff + 2, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
         
         //printf("qInd = %i, t_cur = %i, Re = %.3lf, Im = %.3lf\n", qInd, t_cur, mySum[2].real(), mySum[2].imag());
 
@@ -299,7 +299,7 @@ __global__ void GPUSqFinalSum_dyn(GpuTensor<gpu_complex, 2> scblock, GpuTensor<g
     }
 }
 
-__global__ void GPUSqFinalSum_both(GpuTensor<gpu_complex, 2> scblock, GpuTensor<gpu_complex, 2> scsum_q, GpuTensor<gpu_complex, 3> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag)
+__global__ void GPUSqFinalSum_both(GpuTensor<gpu_complex, 2> scblock, GpuTensor<gpu_complex, 2> scsum_q, GpuTensor<gpu_complex, 3> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag, unsigned int cOff)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -362,9 +362,9 @@ __global__ void GPUSqFinalSum_both(GpuTensor<gpu_complex, 2> scblock, GpuTensor<
 
     if (tid_in_block == 0) {
         if ((both_flag == 1) || (both_flag == 2)) {
-            scsum_qt(0, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
-            scsum_qt(1, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
-            scsum_qt(2, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
+            scsum_qt(cOff + 0, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
+            scsum_qt(cOff + 1, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
+            scsum_qt(cOff + 2, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
         }
 
         if ((both_flag == 0) || (both_flag == 2)) {
@@ -637,6 +637,16 @@ __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_comp
     }
 }
 
+// Total equal-time structure factor: stot(a+3b, q) += Re m_a(q) conjg(m_b(q))
+__global__ void GPUStaticTotalAccum(const GpuTensor<gpu_complex, 2> m, GpuTensor<real, 2> stot, unsigned int nq) {
+    const unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= 9u * nq) return;
+    const unsigned int ab = idx % 9u, qInd = idx / 9u;
+    const unsigned int a = ab % 3u, b = ab / 3u;
+    const gpu_complex ma = m(a, qInd), mb = m(b, qInd);
+    stot(ab, qInd) += GPU_CREAL(ma) * GPU_CREAL(mb) + GPU_CIMAG(ma) * GPU_CIMAG(mb);
+}
+
 // One step of the sampling filter: acc = weight*spin, or acc += weight*spin
 __global__ void GPUFilterAccum(const real* __restrict__ spin, real* __restrict__ acc,
                                std::size_t n, real weight, int overwrite) {
@@ -646,7 +656,7 @@ __global__ void GPUFilterAccum(const real* __restrict__ spin, real* __restrict__
 }
 
 __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid,
-                             GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N, unsigned int qOffset) {
+                             GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N, unsigned int qOffset, unsigned int mOffset) {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
     auto warp = cg::tiled_partition<GPU_WAVEFRONT_SIZE>(block);
@@ -681,7 +691,7 @@ __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real
         ii = id / 3;
         cInd = id % 3;
         rInd = ii % N;
-        mInd = ii / N; 
+        mInd = ii / N + mOffset; 
         it = aproj(rInd) - 1;
         if(it == pInd){
             // Calculate phase: 2 * PI * q · (r - r_mid)
@@ -830,7 +840,7 @@ __global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTen
     }
 }
 
-__global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 4> scsum, int numBlocks, unsigned int t_cur, unsigned int qOffset)
+__global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 4> scsum, int numBlocks, unsigned int t_cur, unsigned int qOffset, unsigned int cOff)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -894,9 +904,9 @@ __global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTens
 
     if (tid_in_block == 0) {
             // sc_qt_gpu is now (3, nq, sc_max_nstep) so index is (component, qInd, t_cur)
-            scsum(0, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
-            scsum(1, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
-            scsum(2, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
+            scsum(cOff + 0, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
+            scsum(cOff + 1, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
+            scsum(cOff + 2, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
         
         //printf("qInd = %i, t_cur = %i, Re = %.3lf, Im = %.3lf\n", qInd, t_cur, mySum[2].real(), mySum[2].imag());
 
@@ -907,7 +917,7 @@ __global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTens
     }
 }
 
-__global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum_q, GpuTensor<gpu_complex, 4> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag, unsigned int qOffset)
+__global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum_q, GpuTensor<gpu_complex, 4> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag, unsigned int qOffset, unsigned int cOff)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -971,9 +981,9 @@ __global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTen
 
     if (tid_in_block == 0) {
         if ((both_flag == 1) || (both_flag == 2)) {
-            scsum_qt(0, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
-            scsum_qt(1, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
-            scsum_qt(2, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
+            scsum_qt(cOff + 0, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[0], sum_im[0]);
+            scsum_qt(cOff + 1, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[1], sum_im[1]);
+            scsum_qt(cOff + 2, pInd, qInd, t_cur) += MAKE_GPU_COMPLEX(sum_re[2], sum_im[2]);
         }
 
         if ((both_flag == 0) || (both_flag == 2)) {

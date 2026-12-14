@@ -135,15 +135,18 @@ contains
          call project_local_axis(Natom,Mensemble,cc,SA)
 
          win_fac=1.0_dblprec*nainv
-         call corr_kernel_single(Natom,Mensemble,nq,coord,r_mid,iqfac,win_fac,cc%m_loc,cc%m_k(1:3,1:nq))
+         call corr_kernel_single(Natom,Mensemble,1,nq,coord,r_mid,iqfac,win_fac,cc%m_loc,cc%m_k(1:3,1:nq))
+
+         ! Total equal-time structure factor <|m_l(q)|^2>, per sample and ensemble
+         if (cc%sc_static_total=='Y') call static_total_accumulate(Natom,Mensemble,coord,iqfac,win_fac,cc)
 
 
          if(cc%do_proj=='C'.or.cc%do_proj=='Y') then
-            call corr_kernel_proj(Natom,NT,Mensemble,nq,coord,r_mid,atype,iqfac,win_fac,cc%m_loc,cc%m_k_proj(:,:,1:nq))
+            call corr_kernel_proj(Natom,NT,Mensemble,1,nq,coord,r_mid,atype,iqfac,win_fac,cc%m_loc,cc%m_k_proj(:,:,1:nq))
          end if
 
          if((cc%do_projch=='C'.or.cc%do_projch=='Y') .and. allocated(cc%m_k_projch)) then
-            call corr_kernel_proj(Natom,Nchmax,Mensemble,nq,coord,r_mid,achtype,iqfac,win_fac,cc%m_loc,cc%m_k_projch(:,:,1:nq))
+            call corr_kernel_proj(Natom,Nchmax,Mensemble,1,nq,coord,r_mid,achtype,iqfac,win_fac,cc%m_loc,cc%m_k_projch(:,:,1:nq))
          end if
 
          cc%sc_nsamp=cc%sc_nsamp +  1
@@ -158,6 +161,12 @@ contains
          call print_gk(NT, Nchmax, cc, cc, simid, cc%label)
 
          call print_gr(Natom, NT, Nchmax, cc, coord, simid)
+
+         if (allocated(cc%m_k_tot)) then
+            i_all=-product(shape(cc%m_k_tot))*kind(cc%m_k_tot)
+            deallocate(cc%m_k_tot,stat=i_stat)
+            call memocc(i_stat,i_all,'m_k_tot','calc_gk2')
+         end if
 
          i_all=-product(shape(cc%m_k))*kind(cc%m_k)
          deallocate(cc%m_k,stat=i_stat)
@@ -185,6 +194,43 @@ contains
       !
       !
    end subroutine calc_gk2
+
+   !---------------------------------------------------------------------------------
+   !> @brief Accumulate Re m_l^a(q) conjg(m_l^b(q)) of every ensemble l for the total
+   !> equal-time structure factor (sc_static_total). cc%m_loc holds the sample.
+   !---------------------------------------------------------------------------------
+   subroutine static_total_accumulate(Natom,Mensemble,coord,iqfac,win_fac,cc)
+      implicit none
+      integer, intent(in) :: Natom, Mensemble
+      real(dblprec), dimension(3,Natom), intent(in) :: coord
+      complex(dblprec), intent(in) :: iqfac
+      real(dblprec), intent(in) :: win_fac
+      type(corr_t), intent(inout) :: cc
+
+      integer :: iq, l, a, b, i_stat
+      complex(dblprec), dimension(:,:), allocatable :: mt
+
+      if (.not.allocated(cc%m_k_tot)) then
+         allocate(cc%m_k_tot(3,3,nq),stat=i_stat)
+         call memocc(i_stat,product(shape(cc%m_k_tot))*kind(cc%m_k_tot),'m_k_tot','static_total_accumulate')
+         cc%m_k_tot = 0.0_dblprec
+      end if
+      allocate(mt(3*Mensemble,nq))
+      mt = 0.0_dblprec
+      call corr_kernel_single(Natom,Mensemble,Mensemble,nq,coord,r_mid,iqfac,win_fac,cc%m_loc,mt)
+      !$omp parallel do default(shared) private(iq,l,a,b)
+      do iq=1,nq
+         do l=1,Mensemble
+            do b=1,3
+               do a=1,3
+                  cc%m_k_tot(a,b,iq) = cc%m_k_tot(a,b,iq) + real(mt(3*(l-1)+a,iq)*conjg(mt(3*(l-1)+b,iq)),dblprec)
+               end do
+            end do
+         end do
+      end do
+      !$omp end parallel do
+      deallocate(mt)
+   end subroutine static_total_accumulate
 
    !---------------------------------------------------------------------------------
    ! SUBROUTINE: calc_gkt
@@ -222,18 +268,18 @@ contains
       if(cc%gkt_flag==0) then
 
          ! First call, allocate and clear arrays
-         allocate(cc%m_kt(3,nq,cc%sc_max_nstep),stat=i_stat)
+         allocate(cc%m_kt(3*cc%nser,nq,cc%sc_max_nstep),stat=i_stat)
          call memocc(i_stat,product(shape(cc%m_kt))*kind(cc%m_kt),'cc%m_kt','calc_gkt')
          cc%m_kt=0.0_dblprec
 
          if(cc%do_proj=='Q'.or.cc%do_proj=='T'.or.cc%do_proj=='Y') then
-            allocate(cc%m_kt_proj(3,nt,nq,cc%sc_max_nstep),stat=i_stat)
+            allocate(cc%m_kt_proj(3*cc%nser,nt,nq,cc%sc_max_nstep),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kt_proj))*kind(cc%m_kt_proj),'cc%m_kt_proj','calc_gkt')
             cc%m_kt_proj=0.0_dblprec
          end if
 
          if(cc%do_projch=='Q'.or.cc%do_projch=='T'.or.cc%do_projch=='Y') then
-            allocate(cc%m_kt_projch(3,Nchmax,nq,cc%sc_max_nstep),stat=i_stat)
+            allocate(cc%m_kt_projch(3*cc%nser,Nchmax,nq,cc%sc_max_nstep),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kt_projch))*kind(cc%m_kt_projch),'cc%m_kt_projch','calc_gkt')
             cc%m_kt_projch=0.0_dblprec
          end if
@@ -285,14 +331,14 @@ contains
          call project_local_axis(Natom,Mensemble,cc,SA)
 
          win_fac=1.0_dblprec*nainv
-         call corr_kernel_single(Natom,Mensemble,nq,coord,r_mid,iqfac,win_fac,cc%m_loc,cc%m_kt(1:3,1:nq,cc%sc_tidx))
+         call corr_kernel_single(Natom,Mensemble,cc%nser,nq,coord,r_mid,iqfac,win_fac,cc%m_loc,cc%m_kt(:,:,cc%sc_tidx))
 
          if(cc%do_proj=='Q'.or.cc%do_proj=='T'.or.cc%do_proj=='Y') then
-            call corr_kernel_proj(Natom,NT,Mensemble,nq,coord,r_mid,atype,iqfac,win_fac,cc%m_loc,cc%m_kt_proj(:,:,1:nq,cc%sc_tidx))
+            call corr_kernel_proj(Natom,NT,Mensemble,cc%nser,nq,coord,r_mid,atype,iqfac,win_fac,cc%m_loc,cc%m_kt_proj(:,:,:,cc%sc_tidx))
          end if
 
          if(cc%do_projch=='Q'.or.cc%do_projch=='T'.or.cc%do_projch=='Y') then
-            call corr_kernel_proj(Natom,Nchmax,Mensemble,nq,coord,r_mid,achtype,iqfac,win_fac, &
+            call corr_kernel_proj(Natom,Nchmax,Mensemble,cc%nser,nq,coord,r_mid,achtype,iqfac,win_fac, &
                      cc%m_loc,cc%m_kt_projch(:,:,1:nq,cc%sc_tidx))
          end if
 
@@ -354,12 +400,12 @@ subroutine calc_gkw(NT, Nchmax, cc)
          !print *,'-------------------------------------------------------------', label
 
 
-         allocate(cc%m_kw(3,nq,cc%nw),stat=i_stat)
+         allocate(cc%m_kw(3*cc%nser,nq,cc%nw),stat=i_stat)
          call memocc(i_stat,product(shape(cc%m_kw))*kind(cc%m_kw),'cc%m_kw','calc_gkw')
          cc%m_kw=0.0_dblprec
 
          if(.not.allocated(cc%m_kt)) then
-            allocate(cc%m_kt(3,nq,cc%sc_max_nstep),stat=i_stat)
+            allocate(cc%m_kt(3*cc%nser,nq,cc%sc_max_nstep),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kt))*kind(cc%m_kt),'cc%m_kt','calc_gkw')
             cc%m_kt=0.0_dblprec
          end if
@@ -378,23 +424,23 @@ subroutine calc_gkw(NT, Nchmax, cc)
             cc%time(j)=cc%time(j-1)+cc%dt(j)
          end do
 
-         call calc_sqt_conv(3,cc,cc%dt,cc%m_kt)
+         call calc_sqt_conv(3*cc%nser,cc,cc%dt,cc%m_kt)
 
          cc%m_kw=0.0_dblprec
-         call corr_kernel_time(nq,cc%nw,3,cc,cc%dt,sc_window_fun,cc%m_kt,cc%m_kw)
+         call corr_kernel_time(nq,cc%nw,3*cc%nser,cc,cc%dt,sc_window_fun,cc%m_kt,cc%m_kw)
 
 
          if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
 
             ! Allocate arrays
-            allocate(cc%m_kw_proj(3,nt,nq,cc%nw),stat=i_stat)
+            allocate(cc%m_kw_proj(3*cc%nser,nt,nq,cc%nw),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kw_proj))*kind(cc%m_kw_proj),'cc%m_kw_proj','calc_gkw')
             cc%m_kw_proj=0.0_dblprec
 
 
-            call calc_sqt_conv(3*nt,cc,cc%dt,cc%m_kt_proj)
+            call calc_sqt_conv(3*cc%nser*nt,cc,cc%dt,cc%m_kt_proj)
 
-            call corr_kernel_time(nq,cc%nw,3*nt,cc,cc%dt,sc_window_fun,cc%m_kt_proj,cc%m_kw_proj)
+            call corr_kernel_time(nq,cc%nw,3*cc%nser*nt,cc,cc%dt,sc_window_fun,cc%m_kt_proj,cc%m_kw_proj)
 
 
          end if
@@ -402,21 +448,21 @@ subroutine calc_gkw(NT, Nchmax, cc)
          if(cc%do_projch=='Q'.or.cc%do_projch=='Y') then
 
             ! Allocate arrays
-            allocate(cc%m_kw_projch(3,Nchmax,nq,cc%nw),stat=i_stat)
+            allocate(cc%m_kw_projch(3*cc%nser,Nchmax,nq,cc%nw),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kw_projch))*kind(cc%m_kw_projch),'cc%m_kw_projch','calc_gkw')
             cc%m_kw_projch=0.0_dblprec
 
-            call calc_sqt_conv(3*Nchmax,cc,cc%dt,cc%m_kt_projch)
+            call calc_sqt_conv(3*cc%nser*Nchmax,cc,cc%dt,cc%m_kt_projch)
 
-            call corr_kernel_time(nq,cc%nw,3*Nchmax,cc,cc%dt,sc_window_fun,cc%m_kt_projch,cc%m_kw_projch)
+            call corr_kernel_time(nq,cc%nw,3*cc%nser*Nchmax,cc,cc%dt,sc_window_fun,cc%m_kt_projch,cc%m_kw_projch)
 
          end if
 
          ! Remove the sampling-filter droop, then apply the optional resolution convolutions
          call filter_correct(cc)
-         call calc_sqw_conv(3,cc%nw,cc%m_kw)
-         if (allocated(cc%m_kw_proj)) call calc_sqw_conv(3*nt,cc%nw,cc%m_kw_proj)
-         if (allocated(cc%m_kw_projch)) call calc_sqw_conv(3*Nchmax,cc%nw,cc%m_kw_projch)
+         call calc_sqw_conv(3*cc%nser,cc%nw,cc%m_kw)
+         if (allocated(cc%m_kw_proj)) call calc_sqw_conv(3*cc%nser*nt,cc%nw,cc%m_kw_proj)
+         if (allocated(cc%m_kw_projch)) call calc_sqw_conv(3*cc%nser*Nchmax,cc%nw,cc%m_kw_projch)
 
          !
       !

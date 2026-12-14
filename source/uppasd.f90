@@ -1119,6 +1119,8 @@ contains
             write (*,'(1x,a)') "Set up spin-correlation frequencies"
             call set_w(delta_t,sc)
             call filter_setup(sc,delta_t)
+            ! Independent series per q: one per ensemble for incoherent averaging
+            if (sc%sc_ensemble=='I') sc%nser = Mensemble
          end if
          if(do_uc=='Q'.or.do_uc=='Y') then
             write (*,'(1x,a)') "Set up lattice correlation frequencies"

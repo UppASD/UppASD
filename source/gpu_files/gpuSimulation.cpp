@@ -280,13 +280,15 @@ void GpuSimulation::initiate_fortran_cpu_matrices() {
         // its source (cpu_complex != fortran_complex), so calling it on a buffer
         // that was never allocated reads through a null/unassociated Fortran
         // pointer and segfaults.  Gate each set() on the mode that allocated it.
+        // Series per q of the dynamic arrays (one per ensemble for sc_ensemble I)
+        const long int nser = (FortranData::sc_nser && *FortranData::sc_nser > 1) ? *FortranData::sc_nser : 1;
         const bool sc_static  = (Flags.do_sc == 'C') || (Flags.do_sc == 'Y');
         const bool sc_dynamic = (Flags.do_sc == 'Q') || (Flags.do_sc == 'Y');
         if(sc_static)
             cpuCorrelations.m_k.set(FortranData::m_k, static_cast <long int>(3), nq);
         if(sc_dynamic){
-            cpuCorrelations.m_kt.set(FortranData::m_kt, static_cast <long int>(3), static_cast <long int>(nq), static_cast <long int>(SimParam.sc_max_nstep));
-            cpuCorrelations.m_kw.set(FortranData::m_kw, static_cast <long int>(3), nq, nw);
+            cpuCorrelations.m_kt.set(FortranData::m_kt, static_cast <long int>(3 * nser), static_cast <long int>(nq), static_cast <long int>(SimParam.sc_max_nstep));
+            cpuCorrelations.m_kw.set(FortranData::m_kw, static_cast <long int>(3 * nser), nq, nw);
             cpuCorrelations.deltat_corr.set(FortranData::deltat_corr, static_cast <long int>(SimParam.sc_max_nstep + 1));
             cpuCorrelations.scstep_arr.set(FortranData::scstep_arr, static_cast <long int>(SimParam.sc_max_nstep + 1));
         }
@@ -298,8 +300,8 @@ void GpuSimulation::initiate_fortran_cpu_matrices() {
             cpuCorrelations.m_k_proj.set(FortranData::m_k_proj, static_cast <long int>(3), NT, nq);
         // Dynamic projected buffers exist only when the base S(q,w) is sampled
         if(sc_dynamic && ((Flags.do_sc_proj=='Q')||(Flags.do_sc_proj=='T')||(Flags.do_sc_proj=='Y'))){
-            cpuCorrelations.m_kt_proj.set(FortranData::m_kt_proj, static_cast <long int>(3), NT, nq, static_cast <long int>(SimParam.sc_max_nstep));
-            cpuCorrelations.m_kw_proj.set(FortranData::m_kw_proj, static_cast <long int>(3), NT, nq, nw);
+            cpuCorrelations.m_kt_proj.set(FortranData::m_kt_proj, static_cast <long int>(3 * nser), NT, nq, static_cast <long int>(SimParam.sc_max_nstep));
+            cpuCorrelations.m_kw_proj.set(FortranData::m_kw_proj, static_cast <long int>(3 * nser), NT, nq, nw);
         }
         }
         if((Flags.do_sc_projch=='C')||(Flags.do_sc_projch=='Q')||(Flags.do_sc_projch=='Y')||(Flags.do_sc_projch=='T')){
@@ -308,8 +310,8 @@ void GpuSimulation::initiate_fortran_cpu_matrices() {
             cpuCorrelations.m_k_projch.set(FortranData::m_k_projch, static_cast <long int>(3), Nchmax, nq);
         // Dynamic projected buffers exist only when the base S(q,w) is sampled
         if(sc_dynamic && ((Flags.do_sc_projch=='Q')||(Flags.do_sc_projch=='T')||(Flags.do_sc_projch=='Y'))){
-            cpuCorrelations.m_kt_projch.set(FortranData::m_kt_projch, static_cast <long int>(3), Nchmax, nq, static_cast <long int>(SimParam.sc_max_nstep));
-            cpuCorrelations.m_kw_projch.set(FortranData::m_kw_projch, static_cast <long int>(3), Nchmax, nq, nw);
+            cpuCorrelations.m_kt_projch.set(FortranData::m_kt_projch, static_cast <long int>(3 * nser), Nchmax, nq, static_cast <long int>(SimParam.sc_max_nstep));
+            cpuCorrelations.m_kw_projch.set(FortranData::m_kw_projch, static_cast <long int>(3 * nser), Nchmax, nq, nw);
         }
         }
 

@@ -61,7 +61,13 @@ contains
       call memocc(i_stat,product(shape(c_kw))*kind(c_kw),'c_kw','print_gkw')
       c_kw=0.0_dblprec
 
-      call combine_corr_scalar(nq, 3, cc%nw, cc%m_kw, dc%m_kw, c_kw)
+      ! Cross-correlations need the same ensemble series in both quantities
+      if (cc%nser/=dc%nser) then
+         write(*,'(1x,3a)') 'WARNING: print_gkw: ',trim(label),': different sc_ensemble modes, skipped'
+         return
+      end if
+
+      call combine_corr_scalar(nq, 3, cc%nw, cc%nser, cc%m_kw, dc%m_kw, c_kw)
 
       dyn_norm = (0.5_dblprec*(cc%sc_tidx-1))*(0.5_dblprec*(dc%sc_tidx-1))
       c_kw = c_kw / dyn_norm
@@ -72,7 +78,7 @@ contains
       ! Powder (|Q|-shell) average of S(q,w)
       if (powder_enabled(cc)) then
          write (filn,'(a,''qw_powder.'',a,''.out'')') trim(label),trim(simid)
-         call powder_write(cc, cc%m_kw, dc%m_kw, dyn_norm, sc_nw_print(cc%nw,cc%w), filn, cc%w)
+         call powder_write(cc, cc%m_kw, dc%m_kw, dyn_norm, sc_nw_print(cc%nw,cc%w), filn, cc%w, cc%nser)
       end if
 
       if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
@@ -82,7 +88,7 @@ contains
          call memocc(i_stat,product(shape(c_kw_proj))*kind(c_kw_proj),'c_kw_proj','print_gkw')
          c_kw_proj=0.0_dblprec
 
-         call combine_corr_proj_scalar(nt, nq, 3, cc%nw, cc%m_kw_proj, cc%m_kw_proj, c_kw_proj)
+         call combine_corr_proj_scalar(nt, nq, 3, cc%nw, cc%nser, cc%m_kw_proj, cc%m_kw_proj, c_kw_proj)
 
          c_kw_proj = c_kw_proj / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
 
@@ -92,7 +98,7 @@ contains
                if (powder_enabled(cc)) then
                   write (filn,'(a,''qw_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                   call powder_write(cc, cc%m_kw_proj(:,it,:,:), cc%m_kw_proj(:,jt,:,:), dyn_norm, &
-                     sc_nw_print(cc%nw,cc%w), filn, cc%w)
+                     sc_nw_print(cc%nw,cc%w), filn, cc%w, cc%nser)
                end if
                if (.not.write_perq) cycle
                c_buf = c_kw_proj(:,it,jt,:,:)
@@ -126,7 +132,7 @@ contains
          call memocc(i_stat,product(shape(c_kw_projch))*kind(c_kw_projch),'c_kw_projch','print_gkw')
          c_kw_projch=0.0_dblprec
 
-         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%nw, dc%m_kw_projch, dc%m_kw_projch, c_kw_projch)
+         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%nw, dc%nser, dc%m_kw_projch, dc%m_kw_projch, c_kw_projch)
 
          c_kw_projch = c_kw_projch / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
 
@@ -136,7 +142,7 @@ contains
                if (powder_enabled(cc)) then
                   write (filn,'(a,''qw_projch_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                   call powder_write(cc, dc%m_kw_projch(:,it,:,:), dc%m_kw_projch(:,jt,:,:), dyn_norm, &
-                     sc_nw_print(cc%nw,cc%w), filn, cc%w)
+                     sc_nw_print(cc%nw,cc%w), filn, cc%w, dc%nser)
                end if
                if (.not.write_perq) cycle
                c_buf = c_kw_projch(:,it,jt,:,:)
@@ -191,7 +197,7 @@ contains
             call memocc(i_stat,product(shape(c_kw_tens))*kind(c_kw_tens),'c_kw_tens','print_gkw')
             c_kw_tens=0.0_dblprec
 
-            call combine_corr_tensor(nq, 3, cc%nw, cc%m_kw, dc%m_kw, c_kw_tens)
+            call combine_corr_tensor(nq, 3, cc%nw, cc%nser, cc%m_kw, dc%m_kw, c_kw_tens)
             ! Same normalization as the scalar S(q,w) above
             c_kw_tens = c_kw_tens / dyn_norm
 
@@ -316,7 +322,7 @@ contains
       call memocc(i_stat,product(shape(c_kt))*kind(c_kt),'c_kt','print_gkt')
       c_kt=0.0_dblprec
 
-      call combine_corr_scalar(nq, 3, cc%sc_max_nstep, cc%m_kt, dc%m_kt, c_kt)
+      call combine_corr_scalar(nq, 3, cc%sc_max_nstep, cc%nser, cc%m_kt, dc%m_kt, c_kt)
       c_kt = c_kt / (0.5_dblprec*(cc%sc_tidx-1))  / (0.5_dblprec*(dc%sc_tidx-1))
 
       ! Write S(q,t)
@@ -342,7 +348,7 @@ contains
          call memocc(i_stat,product(shape(c_kt_proj))*kind(c_kt_proj),'c_kt_proj','print_gkt')
          c_kt_proj=0.0_dblprec
 
-         call combine_corr_proj_scalar(nt, nq, 3, cc%sc_max_nstep, cc%m_kt_proj, cc%m_kt_proj, c_kt_proj)
+         call combine_corr_proj_scalar(nt, nq, 3, cc%sc_max_nstep, cc%nser, cc%m_kt_proj, cc%m_kt_proj, c_kt_proj)
 
          c_kt_proj = c_kt_proj / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
 
@@ -372,7 +378,7 @@ contains
          call memocc(i_stat,product(shape(c_kt_projch))*kind(c_kt_projch),'c_kt_projch','print_gkt')
          c_kt_projch=0.0_dblprec
 
-         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%sc_max_nstep, dc%m_kt_projch, dc%m_kt_projch, c_kt_projch)
+         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%sc_max_nstep, dc%nser, dc%m_kt_projch, dc%m_kt_projch, c_kt_projch)
 
          c_kt_projch = c_kt_projch / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
 
@@ -448,7 +454,7 @@ contains
       c_k=0.0_dblprec
 
       ! AB here
-      call combine_corr_scalar(nq, 3, 1, cc%m_k, dc%m_k, c_k)
+      call combine_corr_scalar(nq, 3, 1, 1, cc%m_k, dc%m_k, c_k)
       
       ! Guard against division by zero when using GPU correlations
       if (cc%sc_nsamp <= 0 .or. cc%sc_nensemble <= 0 .or. &
@@ -473,6 +479,16 @@ contains
          call powder_write(cc, reshape(cc%m_k,[3,nq,1]), reshape(dc%m_k,[3,nq,1]), &
             static_norm_cc*static_norm_dc, 1, filn)
       end if
+
+      ! Total equal-time structure factor <|m(q)|^2> (sq above is the elastic |<m(q)>|^2)
+      if (cc%sc_static_total=='Y' .and. allocated(cc%m_k_tot) .and. cc%sc_nsamp>0 .and. cc%sc_nensemble>0) then
+         write (filn,'(a,''q_total.'',a,''.out'')') trim(label),trim(simid)
+         call write_static_total(filn, cc%m_k_tot, static_norm_cc)
+         if (powder_enabled(cc)) then
+            write (filn,'(a,''q_total_powder.'',a,''.out'')') trim(label),trim(simid)
+            call powder_write_tensor(cc, cc%m_k_tot, static_norm_cc, filn)
+         end if
+      end if
       ! Write S(q,w) decomposed in real and imaginary parts
       if(cc%do_sc_complex=='Y') then
          write (filn,'(''c'',a,''q.'',a,''.out'')') trim(label),trim(simid)
@@ -486,7 +502,7 @@ contains
          call memocc(i_stat,product(shape(c_k_proj))*kind(c_k_proj),'c_k_proj','print_gk')
          c_k_proj=0.0_dblprec
 
-         call combine_corr_proj_scalar(nt, nq, 3, 1, cc%m_k_proj, cc%m_k_proj, c_k_proj)
+         call combine_corr_proj_scalar(nt, nq, 3, 1, 1, cc%m_k_proj, cc%m_k_proj, c_k_proj)
          
          if (cc%sc_nsamp <= 0 .or. cc%sc_nensemble <= 0 .or. &
             dc%sc_nsamp <= 0 .or. dc%sc_nensemble <= 0) then
@@ -527,7 +543,7 @@ contains
          call memocc(i_stat,product(shape(c_k_projch))*kind(c_k_projch),'c_k_projch','print_gk')
          c_k_projch=0.0_dblprec
 
-         call combine_corr_proj_scalar(Nchmax, nq, 3, 1, dc%m_k_projch, dc%m_k_projch, c_k_projch)
+         call combine_corr_proj_scalar(Nchmax, nq, 3, 1, 1, dc%m_k_projch, dc%m_k_projch, c_k_projch)
          
          if (cc%sc_nsamp <= 0 .or. cc%sc_nensemble <= 0 .or. &
             dc%sc_nsamp <= 0 .or. dc%sc_nensemble <= 0) then
@@ -565,7 +581,7 @@ contains
          call memocc(i_stat,product(shape(c_k_tens))*kind(c_k_tens),'c_k_tens','print_gk')
          c_k_tens=0.0_dblprec
 
-         call combine_corr_tensor(nq, 3, 1, cc%m_k, dc%m_k, c_k_tens)
+         call combine_corr_tensor(nq, 3, 1, 1, cc%m_k, dc%m_k, c_k_tens)
          if (cc%sc_nsamp <= 0 .or. cc%sc_nensemble <= 0 .or. &
             dc%sc_nsamp <= 0 .or. dc%sc_nensemble <= 0) then
             write(*,*) 'WARNING: static sample count invalid in print_gk (tensor): cc=', cc%sc_nsamp, cc%sc_nensemble, &
@@ -946,6 +962,25 @@ contains
       call memocc(i_stat,i_all,'c_r_proj','print_gr_projected')
 
    end subroutine print_gr_projected
+
+   !---------------------------------------------------------------------------------
+   !> @brief Write the total equal-time structure factor <|m(q)|^2> per q-point
+   !---------------------------------------------------------------------------------
+   subroutine write_static_total(filn, st, norm)
+      implicit none
+      character(len=*), intent(in) :: filn
+      real(dblprec), dimension(3,3,nq), intent(in) :: st  !< Sum of Re m^a conjg(m^b)
+      real(dblprec), intent(in) :: norm                    !< Number of samples * ensembles
+      integer :: iq, a
+      open(ofileno, file=filn, status='replace')
+      write(ofileno,'(a)') '# Total equal-time structure factor <|m(q)|^2> (incl. diffuse part)'
+      write(ofileno,'(a)') '#    iq    q_x        q_y        q_z            S_xx            S_yy            S_zz           Tr(S)'
+      do iq=1,nq
+         write(ofileno,'(i7,3f10.6,2x,4es16.8)') iq, q(:,iq), (st(a,a,iq)/norm, a=1,3), &
+            (st(1,1,iq)+st(2,2,iq)+st(3,3,iq))/norm
+      end do
+      close(ofileno)
+   end subroutine write_static_total
 
    subroutine corr_write_abscorr(nq,nw,nelem,filn,corr_out,w_arr)
       !

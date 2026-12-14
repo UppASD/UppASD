@@ -257,6 +257,9 @@ contains
       cc%do_projch = 'N'
       cc%sc_powder = 'N'
       cc%sc_filter = 0
+      cc%sc_ensemble = 'C'
+      cc%nser = 1
+      cc%sc_static_total = 'N'
       cc%sc_filter_correct = 'Y'
       cc%filt_t0 = huge(1)
       cc%filt_dt = 0.0_dblprec
@@ -584,6 +587,14 @@ end subroutine read_parameters_correlation
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
          case('sc_filter_correct')
             read(ifile,*,iostat=i_err) sc%sc_filter_correct
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Ensemble averaging of S(q,w): C (coherent amplitude sum) or I (per-ensemble intensities)
+         case('sc_ensemble')
+            read(ifile,*,iostat=i_err) sc%sc_ensemble
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Also write the total equal-time S(q) = <|m(q)|^2>
+         case('sc_static_total')
+            read(ifile,*,iostat=i_err) sc%sc_static_total
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
          end select

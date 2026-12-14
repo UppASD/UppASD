@@ -50,6 +50,13 @@ private:
     unsigned int  t_cur_proj;
     unsigned int  t_cur_projch;
 
+    // Independent dynamic series per q: 1, or one per ensemble (sc_ensemble I)
+    unsigned int nser;
+    // Total equal-time S(q) = <|m_l(q)|^2> (sc_static_total)
+    bool static_total;
+    GpuTensor<gpu_complex, 2> q_ens;   // (3,nq) amplitude of one ensemble
+    GpuTensor<real, 2> stot;           // (9,nq) sum of Re m_a conjg(m_b)
+
     // Anti-aliasing filter for dynamic sampling (sc_filter, see correlation_filter.f90)
     unsigned int filterK;                         // filter order, 0 = instantaneous samples
     std::size_t filterLh;                         // window length K*(sc_step-1)+1
@@ -108,8 +115,12 @@ private:
     void measure_SC(std::size_t mstep);
     void measure_SC_proj(std::size_t mstep, SC_proj& scp, const blocksQWproj& blQp, char sc_type, unsigned int& t_cur_local);
     // Kernel launches, batched over q to respect the y/z grid limit
-    void launchSqSum(const GpuTensor<real, 3>& spin);
-    void launchSqProj(const GpuTensor<real, 3>& spin, SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot, unsigned int flag);
+    // ens < 0: all ensembles summed; otherwise ensemble ens only
+    void launchSqSum(const GpuTensor<real, 3>& spin, int ens = -1);
+    void launchSqProj(const GpuTensor<real, 3>& spin, SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot,
+                      unsigned int flag, int ens = -1);
+    void sampleDynamic(const GpuTensor<real, 3>& spin, unsigned int slot);
+    void sampleStaticTotal();
     void advanceChunk();
 
     // Anti-aliasing filter

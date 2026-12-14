@@ -66,6 +66,9 @@ char* FortranData::do_sc;
 char* FortranData::do_sc_proj;
 char* FortranData::do_sc_projch;
 int* FortranData::sc_filter;
+int* FortranData::sc_nser;
+char* FortranData::sc_static_total;
+fortran_real* FortranData::m_k_tot;
 unsigned int* FortranData::sc_max_nstep;
 unsigned int* FortranData::sc_window_fun;
 unsigned int* FortranData::nw;
@@ -561,8 +564,12 @@ void FortranData::setInputDataPointers(int* p1, int* p2, int* p3) {
 }
 
 // Fortran helpers
-extern "C" void fortrandata_setcorroptions_(int* p_sc_filter) {
+extern "C" void fortrandata_setcorroptions_(int* p_sc_filter, int* p_sc_nser, char* p_sc_static_total,
+                                            fortran_real* p_m_k_tot) {
    FortranData::sc_filter = p_sc_filter;
+   FortranData::sc_nser = p_sc_nser;
+   FortranData::sc_static_total = p_sc_static_total;
+   FortranData::m_k_tot = p_m_k_tot;
 }
 
 extern "C" void fortrandata_setflags_(unsigned int* p_do_dm, unsigned int* p_do_jtensor, unsigned int* p_do_anisotropy, 
