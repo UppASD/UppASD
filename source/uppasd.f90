@@ -1094,14 +1094,24 @@ contains
       ! 
       i=max(nstep,mcnstep)
       ! Set up q-point grid if real space correlation function is to be calculated
+         call set_q_units(alat, alat_is_explicit, N1, N2, N3, C1, C2, C3)
          if (qpoints == 'C' .or. qpoints == 'P' .or. qpoints == 'A'.or.qpoints=='X'.or.qpoints=='H') then
             write (*,'(1x,a)') "Set up q-vectors"
             call setup_qcoord(N1, N2, N3, C1, C2, C3)
+         else if (qpoints == 'R') then
+            write (*,'(1x,a)') "Set up commensurate q-vectors in a |Q| sphere"
+            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3)
          else if(qpoints == 'F' .or. qpoints == 'D' .or. qpoints=='I' .or. qpoints=='B' .or. qpoints == 'G') then
             write (*,'(1x,a)') "Read q-vectors"
             call read_q(C1, C2, C3)
          end if
          call set_w_print_option(real_time_measure)
+         ! Chemical projections need the random-alloy type map (achtype), which
+         ! is only allocated for do_ralloy/=0
+         if (do_ralloy==0 .and. scan(sc%do_projch,'CQTY')>0) then
+            write(*,'(1x,a)') 'WARNING: do_sc_projch requires do_ralloy/=0; chemical projection disabled.'
+            sc%do_projch='N'
+         end if
          if(do_sc=='Q'.or.do_sc=='Y') then
             write (*,'(1x,a)') "Set up spin-correlation frequencies"
             call set_w(delta_t,sc)

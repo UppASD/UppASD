@@ -364,7 +364,9 @@ void GpuSimulation::GpuSDSimulation::SDmphase(GpuSimulation& gpuSim) {
    hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, measure_ene);
 
    measurement->measure(rstep + nstep + 1);    
-   correlation->measure(rstep + nstep + 1);  // TODO
+   // No correlation sample here: the loop sampled steps 1..N like the CPU,
+   // whose final correlation call only prints. Sampling step N+1 added an
+   // extra static (and possibly dynamic) sample.
    stopwatch.add("measurement");
 
    // Drain the fast-copy path before retiring the queue: the final measure()

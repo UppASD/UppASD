@@ -314,7 +314,9 @@ void GpuSimulation::GpuMCSimulation::MCmphase(GpuSimulation& gpuSim) {
    // Final measure
    hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, true);
    measurement->measure(mcnstep + 1);  // TODO
-   correlation->measure(mcnstep + 1);  // TODO
+   // No correlation sample here: the loop sampled steps 1..N like the CPU,
+   // whose final correlation call only prints. Sampling step N+1 added an
+   // extra static (and possibly dynamic) sample.
 
    stopwatch.add("measurement");
 
@@ -538,7 +540,9 @@ const auto correlation = CorrelationFactory::create(gpuSim.gpuLattice, gpuSim.cp
    hamCalc.heisge(gpuSim.gpuLattice, gpuSim.gpuEnergies, true);
 
    measurement->measure(mcnstep + 1);
-   correlation->measure(mcnstep + 1);  // TODO
+   // No correlation sample here: the loop sampled steps 1..N like the CPU,
+   // whose final correlation call only prints. Sampling step N+1 added an
+   // extra static (and possibly dynamic) sample.
 
    stopwatch.add("measurement");
 

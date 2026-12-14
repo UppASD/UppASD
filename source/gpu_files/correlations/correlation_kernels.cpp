@@ -47,7 +47,7 @@ __device__ real sc_window_fac(int sc_window_fun, unsigned int step, unsigned int
     return dum;
 }
 
-__global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid, GpuTensor<gpu_complex, 2> scblock, int tasks, unsigned int N) {
+__global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid, GpuTensor<gpu_complex, 2> scblock, int tasks, unsigned int N, unsigned int qOffset) {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
     auto warp = cg::tiled_partition<GPU_WAVEFRONT_SIZE>(block);
@@ -58,7 +58,8 @@ __global__ void GPUSqSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2>
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = blockIdx.y;
+    // q is launched in batches of at most kMaxGridYZ along y
+    int qInd = blockIdx.y + qOffset;
     int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
     int stride = gridDim.x * block.num_threads();
 
@@ -602,8 +603,42 @@ __global__ void GPUSwChunkAccum(const GpuTensor<gpu_complex, 3> qt, GpuTensor<gp
     qw(cInd, qInd, wInd) = MAKE_GPU_COMPLEX(acc_re, acc_im);
 }
 
+// Fold `count` time slices of a rolling S(q,t) chunk into the frequency
+// accumulator, for any column-major layout (nelem, t) -> (nelem, w), where nelem
+// is the product of all non-time dimensions (e.g. 3*nproj*nq). Same windowed DFT
+// as GPUSwChunkAccum, with 64-bit indexing and a grid-stride loop.
+__global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_complex* __restrict__ qw,
+                                    const real* __restrict__ w, std::size_t nelem, unsigned int nw,
+                                    unsigned int count, unsigned int base, real dt_sample,
+                                    int sc_max_nstep, int sc_window_fun) {
+    const std::size_t total  = nelem * static_cast<std::size_t>(nw);
+    const std::size_t stride = static_cast<std::size_t>(gridDim.x) * blockDim.x;
+    for (std::size_t tid = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+         tid < total; tid += stride) {
+        const std::size_t e = tid % nelem;
+        const std::size_t wInd = tid / nelem;
+        const real wq = w[wInd];
+        real acc_re = GPU_CREAL(qw[tid]);
+        real acc_im = GPU_CIMAG(qw[tid]);
+        for (unsigned int l = 0; l < count; ++l) {
+            const unsigned int t = base + l;                       // global time index
+            const real phase = static_cast<real>(t) * dt_sample * wq;
+            const real win = sc_window_fac(sc_window_fun, (t + 1u), static_cast<unsigned int>(sc_max_nstep));
+            real s, c;
+            sincos(phase, &s, &c);
+            const gpu_complex v = qt[e + nelem * l];
+            const real vr = GPU_CREAL(v);
+            const real vi = GPU_CIMAG(v);
+            // v * exp(+i*phase) * win
+            acc_re += (vr * c - vi * s) * win;
+            acc_im += (vr * s + vi * c) * win;
+        }
+        qw[tid] = MAKE_GPU_COMPLEX(acc_re, acc_im);
+    }
+}
+
 __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid,
-                             GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N) {
+                             GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N, unsigned int qOffset) {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
     auto warp = cg::tiled_partition<GPU_WAVEFRONT_SIZE>(block);
@@ -614,7 +649,8 @@ __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real
     int tid = grid.thread_rank();
     int tid_in_block = block.thread_rank();
 
-    int qInd = blockIdx.z;
+    // q is launched in batches of at most kMaxGridYZ along z
+    int qInd = blockIdx.z + qOffset;
     int pInd = blockIdx.y;
     int tid_in_X = blockIdx.x * block.num_threads() + tid_in_block;
     int stride = gridDim.x * block.num_threads();
@@ -712,7 +748,7 @@ __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real
     }
 }
 
-__global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum, int numBlocks)
+__global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum, int numBlocks, unsigned int qOffset)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -725,7 +761,7 @@ __global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTen
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = blockIdx.y;
+    int qInd = blockIdx.y + qOffset;
     int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
@@ -786,7 +822,7 @@ __global__ void GPUSqProjFinalSum_stat(GpuTensor<gpu_complex, 3> scblock, GpuTen
     }
 }
 
-__global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 4> scsum, int numBlocks, unsigned int t_cur)
+__global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 4> scsum, int numBlocks, unsigned int t_cur, unsigned int qOffset)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -799,7 +835,7 @@ __global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTens
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = blockIdx.y;
+    int qInd = blockIdx.y + qOffset;
     int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 
@@ -863,7 +899,7 @@ __global__ void GPUSqProjFinalSum_dyn(GpuTensor<gpu_complex, 3> scblock, GpuTens
     }
 }
 
-__global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum_q, GpuTensor<gpu_complex, 4> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag)
+__global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_complex, 3> scsum_q, GpuTensor<gpu_complex, 4> scsum_qt, int numBlocks, unsigned int t_cur, unsigned int both_flag, unsigned int qOffset)
 {
     auto grid = cg::this_grid();
     auto block = cg::this_thread_block();
@@ -876,7 +912,7 @@ __global__ void GPUSqProjFinalSum_both(GpuTensor<gpu_complex, 3> scblock, GpuTen
     int tNum = block.size();
     int tid_in_block = block.thread_rank();
 
-    int qInd = blockIdx.y;
+    int qInd = blockIdx.y + qOffset;
     int pInd = blockIdx.x;
     int tid_in_Q = tid_in_block;
 

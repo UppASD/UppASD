@@ -122,7 +122,7 @@ contains
       if(do_cc=='Q'.or.do_cc=='T'.or.do_cc=='Y') then
 
          ! S(k,w)
-         if(mod(mstep,cc%sc_step)==0.and.cc%sc_tidx<cc%sc_max_nstep) then
+         if(flag<2.and.mod(mstep,cc%sc_step)==0.and.cc%sc_tidx<cc%sc_max_nstep) then
 
             if(cc%gkt_flag==0) call allocate_deltatcorr(.true.,cc)
 
@@ -243,6 +243,10 @@ contains
       cc%do_sc_list   = 'N'
       cc%do_qt_traj   = 'N'
       cc%sc_average = 'N'
+      cc%do_proj = 'N'
+      cc%do_projch = 'N'
+      cc%sc_powder = 'N'
+      cc%sc_powder_dq = -1.0_dblprec
       cc%sc_local_axis_mix = 0.0_dblprec
       cc%do_connected = 'N'
       cc%sc_naverages = 1
@@ -325,6 +329,11 @@ contains
 
          case('sc_window_fun')
             read(ifile,*,iostat=i_err) sc_window_fun
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+
+            ! Upper energy (meV) written to S(q,w)-type output files (<=0: up to Nyquist)
+         case('sc_print_emax')
+            read(ifile,*,iostat=i_err) sc_print_emax
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
             ! Flag for doing the convolutions in frequencies and qpoints can be in Gaussian (G)
@@ -545,6 +554,15 @@ end subroutine read_parameters_correlation
             ! Energy resolution for S(q,w) (in mRy)
          case('sc_eres')
             read(ifile,*,iostat=i_err) sc%sc_eres
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Powder (|Q|-shell) averaging of S(q) and S(q,w): N, Y (in addition to
+            ! the per-q files) or O (only the powder files, per-q S(q,w) files skipped)
+         case('do_sc_powder')
+            read(ifile,*,iostat=i_err) sc%sc_powder
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Width of the |Q| bins (1/Angstrom if alat is given, otherwise 2pi/alat)
+         case('sc_powder_dq')
+            read(ifile,*,iostat=i_err) sc%sc_powder_dq
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
          end select
