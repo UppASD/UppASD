@@ -131,6 +131,14 @@ this branch:
    only when Fortran allocated them.
 6. `do_sc_projch` without `do_ralloy` read an unallocated `achtype` (CPU
    dynamic path and GPU). It is now switched off with a warning.
+7. After the time loop, the GPU SD and MC drivers took one more correlation
+   sample at step Nstep+1. The CPU samples steps rstep+1 … rstep+nstep only;
+   its final call just prints. When `Nstep` was a multiple of `sc_sep` this
+   added a static sample, and sometimes an S(q,t) sample. Static and
+   projected S(q) at q = G were off by up to 45% against the CPU. The extra
+   sample is removed. `test_static_sq_parity.py` had pinned the old cadence;
+   it could not see the error because its samples are identical
+   (`timestep 0`).
 
 CPU-side fixes made on the way:
 
@@ -147,8 +155,8 @@ outputs are byte-identical to the previous code (the `sqwtens*` and
 `sqwintensity` scale changes by design) and the CPU test suite passes. The powder output was checked
 independently against binned `sqw`, `sqwintensity` and `sq` files (agreement
 to print precision), and against the projection sum rule. The GPU code builds
-with CUDA (nvcc 12.6, sm_80) but has not been run on a GPU or compiled with
-HIP. Run on a GPU machine:
+with CUDA (nvcc 12.6, sm_80). Running the CPU/GPU parity tests on a GPU found
+item 7 above. To rerun them on a GPU machine:
 
 ```
 ctest -R "gpu-(projected-sqw|static-sq)-parity" --output-on-failure
