@@ -74,6 +74,7 @@ GpuCorrelations::GpuCorrelations(const Flag Flags, const SimulationParameters Si
 , t_cur_projch(0)
 , nser(((Flags.do_sc == 'Q') || (Flags.do_sc == 'Y')) && FortranData::sc_nser && *FortranData::sc_nser > 1
        ? static_cast<unsigned int>(*FortranData::sc_nser) : 1)
+, host_transform(FortranData::sc_transform && *FortranData::sc_transform == 'F')
 , static_total(((Flags.do_sc == 'C') || (Flags.do_sc == 'Y')) && FortranData::sc_static_total &&
                *FortranData::sc_static_total == 'Y' && FortranData::m_k_tot)
 , filterK(((Flags.do_sc == 'Q') || (Flags.do_sc == 'Y')) && FortranData::sc_filter && *FortranData::sc_filter > 0
@@ -90,9 +91,9 @@ GpuCorrelations::GpuCorrelations(const Flag Flags, const SimulationParameters Si
 , blQproj(N, M, nq, NT, numThreads, maxBlocks)
 , blQprojch(N, M, nq, Nchmax, numThreads, maxBlocks)
 , m_kt_host(nullptr)
-, sc(do_sc, nw, nq, chunk_len, numThreads, blQ, nser)
-, sc_proj(do_proj, nw, nq, chunk_len, NT, cpuCorrelations.atype, numThreads, blQproj, nser)
-, sc_projch(do_projch, nw, nq, chunk_len, Nchmax, cpuCorrelations.achtype, numThreads, blQprojch, nser)
+, sc(do_sc, host_transform ? 1 : nw, nq, chunk_len, numThreads, blQ, nser)
+, sc_proj(do_proj, host_transform ? 1 : nw, nq, chunk_len, NT, cpuCorrelations.atype, numThreads, blQproj, nser)
+, sc_projch(do_projch, host_transform ? 1 : nw, nq, chunk_len, Nchmax, cpuCorrelations.achtype, numThreads, blQprojch, nser)
 
 {
     isallocated = 0; 
@@ -122,7 +123,8 @@ std::size_t GpuCorrelations::estimateBytes(const Flag& Flags, const SimulationPa
         const std::size_t chunk = std::min<std::size_t>(64, SimParam.sc_max_nstep ? SimParam.sc_max_nstep : 1);
         const std::size_t ns = (FortranData::sc_nser && *FortranData::sc_nser > 1) ? *FortranData::sc_nser : 1;
         bytes += 3 * ns * SimParam.nq * chunk * sizeof(gpu_complex);      // qt(3*nser,nq,chunk_len)
-        bytes += 3 * ns * SimParam.nq * SimParam.nw * sizeof(gpu_complex);// qw(3*nser,nq,nw)
+        if (!(FortranData::sc_transform && *FortranData::sc_transform == 'F'))
+            bytes += 3 * ns * SimParam.nq * SimParam.nw * sizeof(gpu_complex);// qw(3*nser,nq,nw)
         bytes += SimParam.nw * sizeof(real);                        // device w
     }
     // Partial-sum scratch q_block(3*x, nq) of the base path
@@ -507,7 +509,7 @@ void GpuCorrelations::advanceProjChunk(SC_proj& scp, unsigned int& t_cur_local) 
 }
 
 void GpuCorrelations::accumulateProjChunk(SC_proj& scp, unsigned int base, unsigned int count) {
-    if (count == 0) return;
+    if (count == 0 || host_transform) return;
     const std::size_t nelem = static_cast<std::size_t>(scp.qt.extent(0)) * scp.qt.extent(1) * scp.qt.extent(2);
     const std::size_t total = nelem * nw;
     const std::size_t want = (total + numThreads - 1) / numThreads;
@@ -546,7 +548,7 @@ void GpuCorrelations::streamChunkToHost(unsigned int base, unsigned int count) {
 // into the device frequency accumulator qw via the windowed DFT. dt is constant on the
 // GPU path (delta_t*sc_step), matching the dt_cpu values the reference transform used.
 void GpuCorrelations::accumulateChunkToQw(unsigned int base, unsigned int count) {
-    if (count == 0) return;
+    if (count == 0 || host_transform) return;
     if (nser > 1) {
         // Several series per q: the flat kernel handles any element layout
         const std::size_t nelem = 3 * nser * nq;
@@ -583,7 +585,7 @@ void GpuCorrelations::flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelati
             streamChunkToHost(base, partial);
         }
         GPU_STREAM_SYNC(workStream);
-        cpuCorrelations.m_kw.copy_sync(sc.qw);
+        if (!host_transform) cpuCorrelations.m_kw.copy_sync(sc.qw);
         break;
     }
 
@@ -599,7 +601,7 @@ void GpuCorrelations::flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelati
             streamChunkToHost(base, partial);
         }
         GPU_STREAM_SYNC(workStream);
-        cpuCorrelations.m_kw.copy_sync(sc.qw);
+        if (!host_transform) cpuCorrelations.m_kw.copy_sync(sc.qw);
         break;
     }
     

@@ -20,6 +20,7 @@ module Correlation_core
    use Correlation_print
    use Correlation_kernels
    use Correlation_filter
+   use Correlation_fft
    use Qvectors
    use Omegas
    !
@@ -194,6 +195,68 @@ contains
       !
       !
    end subroutine calc_gk2
+
+   !---------------------------------------------------------------------------------
+   !> @brief S(q,t) -> S(q,w) for nelem components per q: FFT (sc_transform F) on a
+   !> uniform mesh, otherwise the direct windowed sum
+   !---------------------------------------------------------------------------------
+   subroutine corr_transform(nelem,cc,kt,kw)
+      implicit none
+      integer, intent(in) :: nelem
+      type(corr_t), intent(in) :: cc
+      complex(dblprec), dimension(nelem*nq,cc%sc_max_nstep), intent(in) :: kt
+      complex(dblprec), dimension(nelem*nq,cc%nw), intent(out) :: kw
+      integer :: t
+      real(dblprec), dimension(cc%sc_max_nstep) :: win
+
+      if (cc%sc_transform=='F' .and. uniform_mesh(cc)) then
+         do t=1,cc%sc_max_nstep
+            win(t)=sc_window_fac(sc_window_fun,t,cc%sc_max_nstep)
+         end do
+         call fft_time_transform(nelem*nq,cc%nw,cc%sc_max_nstep,win,kt,kw)
+      else
+         if (cc%sc_transform=='F') write(*,'(1x,a)') &
+            'WARNING: sc_transform F needs a uniform time step; using the direct transform'
+         call corr_kernel_time(nq,cc%nw,nelem,cc,cc%dt,sc_window_fun,kt,kw)
+      end if
+   end subroutine corr_transform
+
+   !> True if w_j = (j-1)*dww and, when known, the sampled time steps are equal
+   logical function uniform_mesh(cc)
+      use Constants, only : pi
+      implicit none
+      type(corr_t), intent(in) :: cc
+      integer :: j
+      real(dblprec) :: dww
+      uniform_mesh = cc%nw>1
+      if (.not.uniform_mesh) return
+      dww = cc%w(2)-cc%w(1)
+      do j=1,cc%nw
+         if (abs(cc%w(j)-(j-1)*dww) > 1.0e-9_dblprec*j*dww) uniform_mesh = .false.
+      end do
+      if (allocated(cc%dt) .and. cc%sc_tidx>0) then
+         do j=1,cc%sc_tidx
+            if (abs(cc%dt(j)-cc%dt(1)) > 1.0e-12_dblprec*cc%dt(1)) uniform_mesh = .false.
+         end do
+         if (abs(dww*cc%nw*cc%dt(1)-2.0_dblprec*pi) > 1.0e-9_dblprec) uniform_mesh = .false.
+      end if
+   end function uniform_mesh
+
+   !---------------------------------------------------------------------------------
+   !> @brief GPU path with sc_transform F: compute m_kw (and projections) on the host
+   !> from the streamed m_kt
+   !---------------------------------------------------------------------------------
+   subroutine transform_from_kt(cc)
+      implicit none
+      type(corr_t), intent(inout) :: cc
+      if (cc%sc_transform/='F') return
+      if (allocated(cc%m_kt) .and. allocated(cc%m_kw)) &
+         call corr_transform(size(cc%m_kt,1),cc,cc%m_kt,cc%m_kw)
+      if (allocated(cc%m_kt_proj) .and. allocated(cc%m_kw_proj)) &
+         call corr_transform(size(cc%m_kt_proj,1)*size(cc%m_kt_proj,2),cc,cc%m_kt_proj,cc%m_kw_proj)
+      if (allocated(cc%m_kt_projch) .and. allocated(cc%m_kw_projch)) &
+         call corr_transform(size(cc%m_kt_projch,1)*size(cc%m_kt_projch,2),cc,cc%m_kt_projch,cc%m_kw_projch)
+   end subroutine transform_from_kt
 
    !---------------------------------------------------------------------------------
    !> @brief Accumulate Re m_l^a(q) conjg(m_l^b(q)) of every ensemble l for the total
@@ -427,7 +490,7 @@ subroutine calc_gkw(NT, Nchmax, cc)
          call calc_sqt_conv(3*cc%nser,cc,cc%dt,cc%m_kt)
 
          cc%m_kw=0.0_dblprec
-         call corr_kernel_time(nq,cc%nw,3*cc%nser,cc,cc%dt,sc_window_fun,cc%m_kt,cc%m_kw)
+         call corr_transform(3*cc%nser,cc,cc%m_kt,cc%m_kw)
 
 
          if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
@@ -440,7 +503,7 @@ subroutine calc_gkw(NT, Nchmax, cc)
 
             call calc_sqt_conv(3*cc%nser*nt,cc,cc%dt,cc%m_kt_proj)
 
-            call corr_kernel_time(nq,cc%nw,3*cc%nser*nt,cc,cc%dt,sc_window_fun,cc%m_kt_proj,cc%m_kw_proj)
+            call corr_transform(3*cc%nser*nt,cc,cc%m_kt_proj,cc%m_kw_proj)
 
 
          end if
@@ -454,7 +517,7 @@ subroutine calc_gkw(NT, Nchmax, cc)
 
             call calc_sqt_conv(3*cc%nser*Nchmax,cc,cc%dt,cc%m_kt_projch)
 
-            call corr_kernel_time(nq,cc%nw,3*cc%nser*Nchmax,cc,cc%dt,sc_window_fun,cc%m_kt_projch,cc%m_kw_projch)
+            call corr_transform(3*cc%nser*Nchmax,cc,cc%m_kt_projch,cc%m_kw_projch)
 
          end if
 

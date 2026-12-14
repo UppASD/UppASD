@@ -70,7 +70,7 @@ module Correlation
    public :: correlation_wrapper,  set_correlation_average
    public :: do_sc, do_uc, do_sr, do_ur, do_vc, do_vr, do_uvc, do_suc, do_slc, do_lc, do_lr
    public :: sc, uc, vc, lc!, uvc, suc
-   public :: filter_setup, filter_correct
+   public :: filter_setup, filter_correct, transform_from_kt
 
 contains
 
@@ -258,6 +258,7 @@ contains
       cc%sc_powder = 'N'
       cc%sc_filter = 0
       cc%sc_ensemble = 'C'
+      cc%sc_transform = 'D'
       cc%nser = 1
       cc%sc_static_total = 'N'
       cc%sc_filter_correct = 'Y'
@@ -593,6 +594,10 @@ end subroutine read_parameters_correlation
             read(ifile,*,iostat=i_err) sc%sc_ensemble
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
             ! Also write the total equal-time S(q) = <|m(q)|^2>
+            ! S(q,t)->S(q,w) transform: D (direct sum) or F (FFT)
+         case('sc_transform')
+            read(ifile,*,iostat=i_err) sc%sc_transform
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
          case('sc_static_total')
             read(ifile,*,iostat=i_err) sc%sc_static_total
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err

@@ -118,6 +118,7 @@ public:
    static int* sc_filter;            // Order of the S(q,t) anti-aliasing filter (0 = off)
    static int* sc_nser;              // Series per q in m_kt/m_kw (1, or Mensemble for incoherent ensembles)
    static char* sc_static_total;     // Accumulate the total equal-time S(q) (Y/N)
+   static char* sc_transform;        // S(q,t)->S(q,w): D (device chunk DFT) or F (host FFT)
    static fortran_real* m_k_tot;     // (3,3,nq) sum of Re m^a conjg(m^b) for sc_static_total
    static unsigned int* NT;
    static unsigned int* Nchmax;

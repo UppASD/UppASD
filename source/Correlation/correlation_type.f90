@@ -23,6 +23,7 @@ module Correlation_type
       real(dblprec) :: sc_powder_dq    !< Width of |Q| bins (1/Angstrom, or 2pi/alat); <=0 gives the grid resolution
       integer :: sc_filter             !< Order of the anti-aliasing filter for S(q,t) sampling (0=instantaneous)
       character(len=1) :: sc_ensemble  !< Ensemble averaging of S(q,w): (C)oherent amplitude sum or (I)ncoherent
+      character(len=1) :: sc_transform !< S(q,t)->S(q,w) transform: (D)irect sum or (F)FT
       integer :: nser                  !< Independent series per q in m_kt/m_kw (1, or Mensemble for sc_ensemble I)
       character(len=1) :: sc_static_total !< Also accumulate the total equal-time S(q) = <|m(q)|^2> (Y/N)
       real(dblprec), dimension(:,:,:), allocatable :: m_k_tot !< Sum of Re m^a conjg(m^b) over samples and ensembles (3,3,nq)

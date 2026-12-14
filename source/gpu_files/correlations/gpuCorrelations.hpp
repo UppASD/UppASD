@@ -52,6 +52,9 @@ private:
 
     // Independent dynamic series per q: 1, or one per ensemble (sc_ensemble I)
     unsigned int nser;
+    // sc_transform F: S(q,w) is computed on the host by FFT from the streamed S(q,t),
+    // so the device chunk DFT and the (…,nw) spectrum are not needed
+    bool host_transform;
     // Total equal-time S(q) = <|m_l(q)|^2> (sc_static_total)
     bool static_total;
     GpuTensor<gpu_complex, 2> q_ens;   // (3,nq) amplitude of one ensemble

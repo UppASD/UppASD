@@ -68,11 +68,11 @@ module Chelper
          integer(c_int), intent(inout) :: do_ralloy
       end subroutine FortranData_setFlags
 
-      subroutine FortranData_setCorrOptions(sc_filter, nser, sc_static_total, m_k_tot) &
+      subroutine FortranData_setCorrOptions(sc_filter, nser, sc_static_total, sc_transform, m_k_tot) &
             bind(C, name="fortrandata_setcorroptions_")
          import :: c_int, c_char, c_double
          integer(c_int), intent(inout) :: sc_filter, nser
-         character(c_char), intent(inout) :: sc_static_total
+         character(c_char), intent(inout) :: sc_static_total, sc_transform
          real(c_double), intent(inout) :: m_k_tot(*)
       end subroutine FortranData_setCorrOptions
 
@@ -726,7 +726,7 @@ contains
          end if
          cc%m_k_tot=0.0_dblprec
       end if
-      call FortranData_setCorrOptions(cc%sc_filter, cc%nser, cc%sc_static_total, cc%m_k_tot)
+      call FortranData_setCorrOptions(cc%sc_filter, cc%nser, cc%sc_static_total, cc%sc_transform, cc%m_k_tot)
 
       call FortranData_setConstants(stt,SDEalgh,rstep,nstep,Natom,Mensemble, &
          ham%max_no_neigh,delta_t,gama,k_bolt,mub,mplambda1,binderc,mavg,mompar, &
