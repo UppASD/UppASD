@@ -441,14 +441,6 @@ contains
       static_norm_cc=1.0_dblprec
       static_norm_dc=1.0_dblprec
 
-      ! DEBUG: Print cc%m_k at entry to print_gk
-      write(*,*) '[FORTRAN-DEBUG] print_gk ENTRY: cc%sc_nsamp=', cc%sc_nsamp
-      write(*,*) '[FORTRAN-DEBUG] First 3 q-points from cc%m_k at entry:'
-      do iq=1,min(3,nq)
-         write(*,'(A,I3,A,ES13.6,A,ES13.6,A,ES13.6,A)') '[FORTRAN-DEBUG] cc%m_k(:,', iq, ') = [', &
-            real(cc%m_k(1,iq)),', ', real(cc%m_k(2,iq)),', ', real(cc%m_k(3,iq)),' ]'
-      enddo
-      !
       ! Allocate arrays
 
       allocate(c_k(3,nq),stat=i_stat)
@@ -457,14 +449,6 @@ contains
 
       ! AB here
       call combine_corr_scalar(nq, 3, 1, cc%m_k, dc%m_k, c_k)
-      
-      ! Debug: print m_k values before normalization
-      write(*,*) '[FORTRAN-DEBUG] print_gk: After combine_corr_scalar, first 3 q-points:'
-      do iq=1,min(3,nq)
-         write(*,'(A,I3,A,ES13.6,A,ES13.6,A,ES13.6,A)') '[FORTRAN-DEBUG] c_k(:,', iq, ') = [', &
-            real(c_k(1,iq)),', ', real(c_k(2,iq)),', ', real(c_k(3,iq)),' ]'
-      enddo
-      write(*,'(A,I4,A,I4)') '[FORTRAN-DEBUG] cc%sc_nsamp=', cc%sc_nsamp, ', dc%sc_nsamp=', dc%sc_nsamp
       
       ! Guard against division by zero when using GPU correlations
       if (cc%sc_nsamp <= 0 .or. cc%sc_nensemble <= 0 .or. &
@@ -478,13 +462,6 @@ contains
          static_norm_dc=real(dc%sc_nsamp,dblprec)*real(dc%sc_nensemble,dblprec)
          c_k = c_k / static_norm_cc / static_norm_dc
       end if
-      
-      ! Debug: print after normalization
-      write(*,*) '[FORTRAN-DEBUG] print_gk: After normalization:'
-      do iq=1,min(3,nq)
-         write(*,'(A,I3,A,ES13.6,A,ES13.6,A,ES13.6,A)') '[FORTRAN-DEBUG] c_k_norm(:,', iq, ') = [', &
-            real(c_k(1,iq)),', ', real(c_k(2,iq)),', ', real(c_k(3,iq)),' ]'
-      enddo
 
       ! Write S(q)
       write (filn,'(a,''q.'',a,''.out'')') trim(label),trim(simid)

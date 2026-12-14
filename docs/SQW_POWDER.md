@@ -195,4 +195,3 @@ exercises q-batching.
    * Per-shell random subsampling to cap nq for large supercells.
    * Magnetic form factors in the code, using ⟨j₀⟩ coefficients per type.
    * A Blech–Averbach real-space static powder S(Q).
-7. Remove the `[FORTRAN-DEBUG]` prints in `print_gk` before merging.
