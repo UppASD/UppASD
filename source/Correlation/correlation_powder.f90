@@ -52,12 +52,17 @@ contains
 
    !---------------------------------------------------------------------------------
    !> @brief Bin the per-q structure factor in |Q| shells and write it to file
-   !> @param[in] ma,mb  Fourier amplitudes, shape (3,nq,nw). S^ab = ma^a conjg(mb^b)
+   !> @param[in] ma,mb  Fourier amplitudes, shape (3,nq*nser,nw). S^ab = ma^a conjg(mb^b),
+   !>                   summed over the nser series (ensembles) of each q
    !> @param[in] norm   Normalization factor; S is divided by norm
    !> @param[in] nw_out Number of frequencies to write (1 for static data)
    !> @param[in] w_arr  Frequencies (rad/s); absent for static data
+   !> @param[in] nser   Number of independent series per q (default 1)
+   !> @details With sc_qhalf, a listed q also stands for -q. Since
+   !> m(-q,w)=conjg(m(q,-w)), Re S(-q,w) = Re S(q,-w), and -w is stored at the
+   !> aliased index nw+2-j of the uniform frequency mesh.
    !---------------------------------------------------------------------------------
-   subroutine powder_write(cc, ma, mb, norm, nw_out, filn, w_arr)
+   subroutine powder_write(cc, ma, mb, norm, nw_out, filn, w_arr, nser)
       use Constants, only : hbar_mev
       implicit none
       type(corr_t), intent(in) :: cc
@@ -67,20 +72,38 @@ contains
       integer, intent(in) :: nw_out
       character(len=*), intent(in) :: filn
       real(dblprec), dimension(:), intent(in), optional :: w_arr
+      integer, intent(in), optional :: nser
 
-      integer :: iq, iw, ia, ib, ibin, nbin, i_stat, i_all, nwo
+      integer :: iq, iw, ia, ib, ibin, nbin, i_stat, i_all, nwo, ns, nwt, iwneg, l, iqs
       integer, dimension(:), allocatable :: qbin, bincount
       real(dblprec), dimension(:,:,:), allocatable :: sbin
       real(dblprec), dimension(3) :: qhat
       real(dblprec), dimension(3,3) :: polfac
-      real(dblprec) :: dqbin, qabs, qn, sab, sperp, invnorm
-      real(dblprec), dimension(3) :: sdiag
+      real(dblprec) :: dqbin, qabs, qn, invnorm, dww
+      real(dblprec), dimension(5) :: sterm
+      logical :: mirror
 
-      if (size(ma,2)/=nq .or. size(mb,2)/=nq) then
+      ns = 1
+      if (present(nser)) ns = nser
+      if (size(ma,2)/=nq*ns .or. size(mb,2)/=nq*ns) then
          write(*,'(1x,a)') 'WARNING: powder_write: amplitude array does not match the q-mesh, skipping '//trim(filn)
          return
       end if
-      nwo = max(1,min(nw_out,size(ma,3)))
+      nwt = size(ma,3)
+      nwo = max(1,min(nw_out,nwt))
+
+      ! -q contributions (sc_qhalf) come from the negative frequencies of q
+      mirror = .false.
+      if (allocated(q_mult)) mirror = any(q_mult>1)
+      if (mirror .and. present(w_arr) .and. nwt>1) then
+         dww = w_arr(2)-w_arr(1)
+         do iw=2,nwo
+            if (abs(w_arr(iw)+w_arr(nwt+2-iw)-nwt*dww) > 1.0e-6_dblprec*nwt*dww) then
+               write(*,'(1x,a)') 'ERROR: sc_qhalf requires a uniform frequency mesh (constant time step).'
+               stop
+            end if
+         end do
+      end if
 
       ! Bin width
       if (cc%sc_powder_dq>0.0_dblprec) then
@@ -111,11 +134,13 @@ contains
       invnorm = 1.0_dblprec/norm
 
       do iq=1,nq
-         bincount(qbin(iq)) = bincount(qbin(iq)) + 1
+         bincount(qbin(iq)) = bincount(qbin(iq)) + qpm_mult(iq)
       end do
 
-      !$omp parallel do default(shared) private(iw,iq,ia,ib,qn,qhat,polfac,sab,sdiag,sperp,ibin) schedule(static)
+      !$omp parallel do default(shared) private(iw,iwneg,iq,iqs,l,ia,ib,qn,qhat,polfac,sterm,ibin) schedule(static)
       do iw=1,nwo
+         iwneg = 1
+         if (iw>1) iwneg = nwt+2-iw
          do iq=1,nq
             ibin = qbin(iq)
             qn = norm2(q(:,iq))
@@ -134,24 +159,27 @@ contains
                   polfac(ia,ia) = 2.0_dblprec/3.0_dblprec
                end do
             end if
-            sperp = 0.0_dblprec
-            do ib=1,3
-               do ia=1,3
-                  sab = real(ma(ia,iq,iw)*conjg(mb(ib,iq,iw)),dblprec)
-                  sperp = sperp + polfac(ia,ib)*sab
-                  if (ia==ib) sdiag(ia) = sab
-               end do
+            do l=1,ns
+               iqs = iq+nq*(l-1)
+               sterm = qterm(iqs,iw,polfac)
+               ! Static -q, or dynamic -q at the mirrored frequency
+               if (qpm_mult(iq)==2) then
+                  if (present(w_arr)) then
+                     sterm = sterm + qterm(iqs,iwneg,polfac)
+                  else
+                     sterm = 2.0_dblprec*sterm
+                  end if
+               end if
+               sbin(:,ibin,iw) = sbin(:,ibin,iw) + sterm*invnorm/ns
             end do
-            sbin(1:3,ibin,iw) = sbin(1:3,ibin,iw) + sdiag*invnorm
-            sbin(4,ibin,iw)   = sbin(4,ibin,iw) + sum(sdiag)*invnorm
-            sbin(5,ibin,iw)   = sbin(5,ibin,iw) + sperp*invnorm
          end do
       end do
       !$omp end parallel do
 
       open(ofileno, file=filn, status='replace')
       write(ofileno,'(a,a,a,es14.6,a,i0)') '# Powder (|Q|-shell) average. |Q| unit: ',trim(q_unit_label), &
-         '  bin width: ',dqbin,'  nq: ',nq
+         '  bin width: ',dqbin,'  nq: ',sum(bincount)
+      if (mirror) write(ofileno,'(a)') '# q-mesh halved (+-q): -q taken from the mirrored frequency of q'
       if (present(w_arr)) then
          write(ofileno,'(a)') '#      |Q|          E(meV)     n_q           S_xx            S_yy            S_zz'// &
             '           Tr(S)          S_perp'
@@ -186,6 +214,26 @@ contains
 
       10010 format (f12.6,2x,f12.6,2x,i7,2x,5es16.8)
       10011 format (f12.6,2x,i7,2x,5es16.8)
+
+   contains
+
+      !> S_xx, S_yy, S_zz, Tr(S), S_perp of series iqs at frequency index jw
+      function qterm(iqs,jw,pf) result(st)
+         integer, intent(in) :: iqs, jw
+         real(dblprec), dimension(3,3), intent(in) :: pf
+         real(dblprec), dimension(5) :: st
+         integer :: a, b
+         real(dblprec) :: sab
+         st = 0.0_dblprec
+         do b=1,3
+            do a=1,3
+               sab = real(ma(a,iqs,jw)*conjg(mb(b,iqs,jw)),dblprec)
+               st(5) = st(5) + pf(a,b)*sab
+               if (a==b) st(a) = sab
+            end do
+         end do
+         st(4) = sum(st(1:3))
+      end function qterm
 
    end subroutine powder_write
 

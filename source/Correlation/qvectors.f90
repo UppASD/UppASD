@@ -22,6 +22,8 @@ module Qvectors
    real(dblprec) :: q_scale      !< Conversion from internal q units (1/alat, no 2pi) to output |Q| units
    real(dblprec) :: q_dq_auto    !< Natural |Q| resolution of the commensurate supercell grid (output units)
    character(len=8) :: q_unit_label !< Unit label for |Q| in output files
+   character(len=1) :: sc_qhalf  !< Keep only one q of each +-q pair for qpoints='R' (Y/N)
+   integer, dimension(:), allocatable :: q_mult !< Number of q-vectors each listed q represents (1, or 2 for +-q)
    
 
    public 
@@ -49,6 +51,11 @@ contains
          i_all=-product(shape(qdir))*kind(qdir)
          deallocate(qdir,stat=i_stat)
          call memocc(i_stat,i_all,'qdir','deallocate_q')
+      end if
+      if(allocated(q_mult)) then
+         i_all=-product(shape(q_mult))*kind(q_mult)
+         deallocate(q_mult,stat=i_stat)
+         call memocc(i_stat,i_all,'q_mult','deallocate_q')
       end if
       if(allocated(qnumber)) then
          i_all=-product(shape(qnumber))*kind(qnumber)
@@ -580,11 +587,17 @@ contains
          do zq=-n3max,n3max
             do yq=-n2max,n2max
                do xq=-n1max,n1max
+                  ! With sc_qhalf, -q is represented by q: keep q=0 and one half-space
+                  if (sc_qhalf=='Y' .and. .not.half_space(xq,yq,zq)) cycle
                   qv=xq/(1.0_dblprec*N1)*b1+yq/(1.0_dblprec*N2)*b2+zq/(1.0_dblprec*N3)*b3
                   qn=norm2(qv)
                   if (qn<=qmax_int+eps .and. qn>=qmin_int-eps) then
                      iq=iq+1
-                     if (ipass==2) q(:,iq)=qv
+                     if (ipass==2) then
+                        q(:,iq)=qv
+                        q_mult(iq)=1
+                        if (sc_qhalf=='Y' .and. (xq/=0 .or. yq/=0 .or. zq/=0)) q_mult(iq)=2
+                     end if
                   end if
                end do
             end do
@@ -597,11 +610,20 @@ contains
             end if
             allocate(q(3,nq),stat=i_stat)
             call memocc(i_stat,product(shape(q))*kind(q),'q','setup_qcoord_sphere')
+            if(allocated(q_mult)) then
+               i_all=-product(shape(q_mult))*kind(q_mult)
+               deallocate(q_mult,stat=i_stat)
+               call memocc(i_stat,i_all,'q_mult','setup_qcoord_sphere')
+            end if
+            allocate(q_mult(nq),stat=i_stat)
+            call memocc(i_stat,product(shape(q_mult))*kind(q_mult),'q_mult','setup_qcoord_sphere')
          end if
       end do
 
       write(*,'(1x,a,i10,a,f10.4,a,f10.4,2a)') 'Generated ',nq,' commensurate q-vectors with ', &
          q_rmin,' <= |Q| <=',q_rmax,' ',trim(q_unit_label)
+      if (sc_qhalf=='Y') write(*,'(1x,a,i10,a)') 'sc_qhalf: one q per +-q pair kept, representing ', &
+         sum(q_mult),' q-vectors'
       if (nq>65535) write(*,'(1x,a)') &
          'NOTE: more than 65535 q-vectors. GPU correlation kernels launch q on a grid dimension limited to 65535.'
 
@@ -618,11 +640,31 @@ contains
       call memocc(i_stat,i_all,'dq','setup_qcoord_sphere')
 
       open(ofileno,file='qpoints.out',status='replace')
+      if (sc_qhalf=='Y') write(ofileno,'(a)') '# sc_qhalf Y: only one q of each +-q pair is listed'
       do iq=1,nq
          write(ofileno,'(i8,4f14.6)') iq,q(1,iq),q(2,iq),q(3,iq),q_scale*norm2(q(:,iq))
       end do
       close(ofileno)
    end subroutine setup_qcoord_sphere
+
+   !---------------------------------------------------------------------------------
+   !> @brief True for the integer triples kept by sc_qhalf: q=0 and one half-space
+   !---------------------------------------------------------------------------------
+   logical function half_space(n1,n2,n3)
+      implicit none
+      integer, intent(in) :: n1,n2,n3
+      half_space = n3>0 .or. (n3==0 .and. n2>0) .or. (n3==0 .and. n2==0 .and. n1>=0)
+   end function half_space
+
+   !---------------------------------------------------------------------------------
+   !> @brief Number of q-vectors represented by q-point iq (2 if -q was dropped)
+   !---------------------------------------------------------------------------------
+   integer function qpm_mult(iq)
+      implicit none
+      integer, intent(in) :: iq
+      qpm_mult = 1
+      if (allocated(q_mult)) qpm_mult = q_mult(iq)
+   end function qpm_mult
 
    subroutine qvectors_init()
 
@@ -635,6 +677,7 @@ contains
       q_scale      = 1.0_dblprec
       q_dq_auto    = -1.0_dblprec
       q_unit_label = '2pi/alat'
+      sc_qhalf     = 'N'
 
    end subroutine qvectors_init
 
@@ -701,6 +744,11 @@ contains
             !! Inner radius (1/Angstrom) of the shell of q-vectors for qpoints='R'
          case('sc_qmin')
             read(ifile,*,iostat=i_err) q_rmin
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            !> - sc_qhalf
+            !! Keep only one q of each +-q pair for qpoints='R' (exact, since m(-q,t)=conjg(m(q,t)))
+         case('sc_qhalf')
+            read(ifile,*,iostat=i_err) sc_qhalf
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
          end select
       end if

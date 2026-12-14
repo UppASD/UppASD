@@ -1101,6 +1101,8 @@ contains
          else if (qpoints == 'R') then
             write (*,'(1x,a)') "Set up commensurate q-vectors in a |Q| sphere"
             call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3)
+            if (sc_qhalf=='Y') write(*,'(1x,a)') &
+               'NOTE: sc_qhalf Y: per-q outputs, S(r) and swdos cover only the listed half of the +-q pairs.'
          else if(qpoints == 'F' .or. qpoints == 'D' .or. qpoints=='I' .or. qpoints=='B' .or. qpoints == 'G') then
             write (*,'(1x,a)') "Read q-vectors"
             call read_q(C1, C2, C3)
