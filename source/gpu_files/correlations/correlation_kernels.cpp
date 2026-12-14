@@ -637,6 +637,14 @@ __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_comp
     }
 }
 
+// One step of the sampling filter: acc = weight*spin, or acc += weight*spin
+__global__ void GPUFilterAccum(const real* __restrict__ spin, real* __restrict__ acc,
+                               std::size_t n, real weight, int overwrite) {
+    const std::size_t stride = static_cast<std::size_t>(gridDim.x) * blockDim.x;
+    for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += stride)
+        acc[i] = overwrite ? weight * spin[i] : acc[i] + weight * spin[i];
+}
+
 __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid,
                              GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N, unsigned int qOffset) {
     auto grid = cg::this_grid();

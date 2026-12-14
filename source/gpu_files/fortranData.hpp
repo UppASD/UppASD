@@ -115,6 +115,7 @@ public:
    static unsigned int* nw;
    static char* do_sc_proj;
    static char* do_sc_projch;
+   static int* sc_filter;            // Order of the S(q,t) anti-aliasing filter (0 = off)
    static unsigned int* NT;
    static unsigned int* Nchmax;
 

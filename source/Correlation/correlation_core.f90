@@ -19,6 +19,7 @@ module Correlation_core
    use Correlation_utils
    use Correlation_print
    use Correlation_kernels
+   use Correlation_filter
    use Qvectors
    use Omegas
    !
@@ -382,9 +383,6 @@ subroutine calc_gkw(NT, Nchmax, cc)
          cc%m_kw=0.0_dblprec
          call corr_kernel_time(nq,cc%nw,3,cc,cc%dt,sc_window_fun,cc%m_kt,cc%m_kw)
 
-         ! Calculate the convolution for sqw
-         call calc_sqw_conv(3,cc%nw,cc%m_kw)
-
 
          if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
 
@@ -397,9 +395,6 @@ subroutine calc_gkw(NT, Nchmax, cc)
             call calc_sqt_conv(3*nt,cc,cc%dt,cc%m_kt_proj)
 
             call corr_kernel_time(nq,cc%nw,3*nt,cc,cc%dt,sc_window_fun,cc%m_kt_proj,cc%m_kw_proj)
-
-            ! Calculate the convolution for sqw
-            call calc_sqw_conv(3*nt,cc%nw,cc%m_kw_proj)
 
 
          end if
@@ -415,10 +410,13 @@ subroutine calc_gkw(NT, Nchmax, cc)
 
             call corr_kernel_time(nq,cc%nw,3*Nchmax,cc,cc%dt,sc_window_fun,cc%m_kt_projch,cc%m_kw_projch)
 
-            ! Calculate the convolution for sqw
-            call calc_sqw_conv(3*Nchmax,cc%nw,cc%m_kw_projch)
-
          end if
+
+         ! Remove the sampling-filter droop, then apply the optional resolution convolutions
+         call filter_correct(cc)
+         call calc_sqw_conv(3,cc%nw,cc%m_kw)
+         if (allocated(cc%m_kw_proj)) call calc_sqw_conv(3*nt,cc%nw,cc%m_kw_proj)
+         if (allocated(cc%m_kw_projch)) call calc_sqw_conv(3*Nchmax,cc%nw,cc%m_kw_projch)
 
          !
       !

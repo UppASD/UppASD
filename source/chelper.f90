@@ -68,6 +68,11 @@ module Chelper
          integer(c_int), intent(inout) :: do_ralloy
       end subroutine FortranData_setFlags
 
+      subroutine FortranData_setCorrOptions(sc_filter) bind(C, name="fortrandata_setcorroptions_")
+         import :: c_int
+         integer(c_int), intent(inout) :: sc_filter
+      end subroutine FortranData_setCorrOptions
+
       subroutine FortranData_setConstants(stt, SDEalgh, rstep, nstep, Natom, Mensemble, max_no_neigh, &
             delta_t, gamma, k_bolt, mub, mplambda1, binderc, mavg, mompar, initexc, max_no_dmneigh, nHam, &
             Temp, ipmcnphase, mcnstep, ipnphase, avrg_step, avrg_buff, cumu_step, cumu_buff, ene_step, ene_buff, &
@@ -709,6 +714,7 @@ contains
            do_avrg, do_proj_avrg, do_projch_avrg, do_cumu, do_cumu_proj, plotenergy, do_autocorr, do_tottraj, ntraj, &
            do_gpu_measurements, skyno, do_sc, do_gpu_correlations, do_gpu_timings, real_time_measure, &
            cc%do_proj, cc%do_projch, do_ralloy)
+      call FortranData_setCorrOptions(cc%sc_filter)
 
       call FortranData_setConstants(stt,SDEalgh,rstep,nstep,Natom,Mensemble, &
          ham%max_no_neigh,delta_t,gama,k_bolt,mub,mplambda1,binderc,mavg,mompar, &

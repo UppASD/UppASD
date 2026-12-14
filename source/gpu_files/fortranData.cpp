@@ -65,6 +65,7 @@ unsigned int* FortranData::sc_sep;
 char* FortranData::do_sc;
 char* FortranData::do_sc_proj;
 char* FortranData::do_sc_projch;
+int* FortranData::sc_filter;
 unsigned int* FortranData::sc_max_nstep;
 unsigned int* FortranData::sc_window_fun;
 unsigned int* FortranData::nw;
@@ -560,6 +561,10 @@ void FortranData::setInputDataPointers(int* p1, int* p2, int* p3) {
 }
 
 // Fortran helpers
+extern "C" void fortrandata_setcorroptions_(int* p_sc_filter) {
+   FortranData::sc_filter = p_sc_filter;
+}
+
 extern "C" void fortrandata_setflags_(unsigned int* p_do_dm, unsigned int* p_do_jtensor, unsigned int* p_do_anisotropy, 
    char* p_do_avrg, char* p_do_proj_avrg, char* p_do_projch_avrg, char* p_do_cumu, char* p_do_cumu_proj,
    unsigned int* p_plotenergy, char* p_do_autocorr, char* p_do_tottraj,

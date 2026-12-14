@@ -71,6 +71,10 @@ __global__ void GPUSwChunkAccum(const GpuTensor<gpu_complex, 3> qt, GpuTensor<gp
                                 real dt_sample, int sc_max_nstep, int sc_window_fun,
                                 unsigned int nq, unsigned int nw);
 
+// One step of the S(q,t) sampling filter: acc = weight*spin (overwrite) or acc += weight*spin
+__global__ void GPUFilterAccum(const real* __restrict__ spin, real* __restrict__ acc,
+                               std::size_t n, real weight, int overwrite);
+
 // Flat-layout variant of GPUSwChunkAccum (used for the projected S(q,t) chunks)
 __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_complex* __restrict__ qw,
                                     const real* __restrict__ w, std::size_t nelem, unsigned int nw,

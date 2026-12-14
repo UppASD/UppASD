@@ -376,6 +376,7 @@ contains
             end if
 
             if(do_sc=='Q'.or.do_sc=='Y')  then
+               call filter_correct(sc)
                call print_gkw(NT_meta, Nchmax, sc, sc, simid, sc%label)
             end if
 
@@ -1117,6 +1118,7 @@ contains
          if(do_sc=='Q'.or.do_sc=='Y') then
             write (*,'(1x,a)') "Set up spin-correlation frequencies"
             call set_w(delta_t,sc)
+            call filter_setup(sc,delta_t)
          end if
          if(do_uc=='Q'.or.do_uc=='Y') then
             write (*,'(1x,a)') "Set up lattice correlation frequencies"
