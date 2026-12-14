@@ -83,6 +83,8 @@ private:
     GpuTensor<real, 2> q;
     GpuTensor<real, 2> coord;
     GpuTensor<real, 1> w;
+    GpuTensor<int, 1> widx;   // frequencies computed by the chunk DFT (0-based)
+    unsigned int nwc;         // their number
     Tensor<real, 1> dt_cpu;
     Tensor<real, 1> sc_step_arr_cpu;  // Host buffer for sc_step array bookkeeping
 

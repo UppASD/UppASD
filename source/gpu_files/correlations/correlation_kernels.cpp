@@ -571,16 +571,16 @@ __global__ void GPUSwFinalSum(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_c
 __global__ void GPUSwChunkAccum(const GpuTensor<gpu_complex, 3> qt, GpuTensor<gpu_complex, 3> qw,
                                 const GpuTensor<real, 1> w, unsigned int count, unsigned int base,
                                 real dt_sample, int sc_max_nstep, int sc_window_fun,
-                                unsigned int nq, unsigned int nw) {
+                                unsigned int nq, unsigned int nwc, const int* __restrict__ widx) {
     unsigned int tid   = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int total = 3u * nq * nw;
+    unsigned int total = 3u * nq * nwc;
     if (tid >= total) return;
 
-    // Decode (component, q, w) from the flat thread id (column-major over (3,nq,nw)).
+    // Decode (component, q, computed frequency) from the flat thread id
     unsigned int cInd = tid % 3u;
     unsigned int rem  = tid / 3u;
     unsigned int qInd = rem % nq;
-    unsigned int wInd = rem / nq;
+    unsigned int wInd = static_cast<unsigned int>(widx[rem / nq]);
 
     const real wq = w(wInd);
     // Read-modify-write this element's running accumulator (chunks are serialized).
@@ -608,18 +608,19 @@ __global__ void GPUSwChunkAccum(const GpuTensor<gpu_complex, 3> qt, GpuTensor<gp
 // is the product of all non-time dimensions (e.g. 3*nproj*nq). Same windowed DFT
 // as GPUSwChunkAccum, with 64-bit indexing and a grid-stride loop.
 __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_complex* __restrict__ qw,
-                                    const real* __restrict__ w, std::size_t nelem, unsigned int nw,
-                                    unsigned int count, unsigned int base, real dt_sample,
-                                    int sc_max_nstep, int sc_window_fun) {
-    const std::size_t total  = nelem * static_cast<std::size_t>(nw);
+                                    const real* __restrict__ w, std::size_t nelem, unsigned int nwc,
+                                    const int* __restrict__ widx, unsigned int count, unsigned int base,
+                                    real dt_sample, int sc_max_nstep, int sc_window_fun) {
+    const std::size_t total  = nelem * static_cast<std::size_t>(nwc);
     const std::size_t stride = static_cast<std::size_t>(gridDim.x) * blockDim.x;
     for (std::size_t tid = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
          tid < total; tid += stride) {
         const std::size_t e = tid % nelem;
-        const std::size_t wInd = tid / nelem;
+        const std::size_t wInd = static_cast<std::size_t>(widx[tid / nelem]);
+        const std::size_t iout = e + nelem * wInd;
         const real wq = w[wInd];
-        real acc_re = GPU_CREAL(qw[tid]);
-        real acc_im = GPU_CIMAG(qw[tid]);
+        real acc_re = GPU_CREAL(qw[iout]);
+        real acc_im = GPU_CIMAG(qw[iout]);
         for (unsigned int l = 0; l < count; ++l) {
             const unsigned int t = base + l;                       // global time index
             const real phase = static_cast<real>(t) * dt_sample * wq;
@@ -633,7 +634,7 @@ __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_comp
             acc_re += (vr * c - vi * s) * win;
             acc_im += (vr * s + vi * c) * win;
         }
-        qw[tid] = MAKE_GPU_COMPLEX(acc_re, acc_im);
+        qw[iout] = MAKE_GPU_COMPLEX(acc_re, acc_im);
     }
 }
 

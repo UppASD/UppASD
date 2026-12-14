@@ -69,7 +69,7 @@ __global__ void GPUSwFinalSum(GpuTensor<gpu_complex, 3> scblock, GpuTensor<gpu_c
 __global__ void GPUSwChunkAccum(const GpuTensor<gpu_complex, 3> qt, GpuTensor<gpu_complex, 3> qw,
                                 const GpuTensor<real, 1> w, unsigned int count, unsigned int base,
                                 real dt_sample, int sc_max_nstep, int sc_window_fun,
-                                unsigned int nq, unsigned int nw);
+                                unsigned int nq, unsigned int nwc, const int* __restrict__ widx);
 
 // Total equal-time structure factor: stot(a+3b, q) += Re m_a(q) conjg(m_b(q))
 __global__ void GPUStaticTotalAccum(const GpuTensor<gpu_complex, 2> m, GpuTensor<real, 2> stot, unsigned int nq);
@@ -80,9 +80,9 @@ __global__ void GPUFilterAccum(const real* __restrict__ spin, real* __restrict__
 
 // Flat-layout variant of GPUSwChunkAccum (used for the projected S(q,t) chunks)
 __global__ void GPUSwChunkAccumFlat(const gpu_complex* __restrict__ qt, gpu_complex* __restrict__ qw,
-                                    const real* __restrict__ w, std::size_t nelem, unsigned int nw,
-                                    unsigned int count, unsigned int base, real dt_sample,
-                                    int sc_max_nstep, int sc_window_fun);
+                                    const real* __restrict__ w, std::size_t nelem, unsigned int nwc,
+                                    const int* __restrict__ widx, unsigned int count, unsigned int base,
+                                    real dt_sample, int sc_max_nstep, int sc_window_fun);
 
 __global__ void GPUSqProjSum(const GpuTensor<real, 3> spin, const GpuTensor<real, 2> coord, const GpuTensor<real, 2> q, const GpuTensor<real, 1> r_mid, GpuVector<int>aproj, GpuTensor<gpu_complex, 3> scblock, int tasks, unsigned int N, unsigned int qOffset, unsigned int mOffset);
 

@@ -203,7 +203,7 @@ contains
       complex(dblprec), dimension(nelem*nq,cc%sc_max_nstep), intent(in) :: corr_kt
       complex(dblprec), dimension(nelem*nq,nw), intent(out) :: corr_kw
 
-      integer :: iw, step, tidx
+      integer :: iw, step, tidx, kw
       complex(dblprec) :: i, tt, epowwt, wfac
 
 
@@ -213,8 +213,11 @@ contains
       tidx=cc%sc_max_nstep
 
 
-      !$omp parallel do default(shared) private(iw,step,tt,epowwt) schedule(static)
-      do iw=1,nw
+      ! Only the frequencies listed in cc%w_idx are computed (all if not set)
+      !$omp parallel do default(shared) private(kw,iw,step,tt,epowwt) schedule(static)
+      do kw=1,merge(cc%nwc,nw,restricted(cc))
+         iw=kw
+         if (restricted(cc)) iw=cc%w_idx(kw)
          !DIR$ vector aligned
          !do step=1,min(cc%sc_tidx,cc%sc_nstep)
          do step=1,tidx
@@ -234,6 +237,13 @@ contains
 
    !> corr_C += <corr_A*conjg(corr_B)>, averaged over the nser series stored as
    !> consecutive blocks of nelem components (nser=1: a single series)
+   !> True if the direct transform computes only the frequencies in cc%w_idx
+   logical function restricted(cc)
+      type(corr_t), intent(in) :: cc
+      restricted = .false.
+      if (allocated(cc%w_idx)) restricted = cc%nwc>0
+   end function restricted
+
    subroutine combine_corr_scalar(nq, nelem, nw, nser, corr_A, corr_B, corr_C)
       !
       implicit none

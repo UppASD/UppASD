@@ -80,6 +80,7 @@ GpuCorrelations::GpuCorrelations(const Flag Flags, const SimulationParameters Si
 , filterK(((Flags.do_sc == 'Q') || (Flags.do_sc == 'Y')) && FortranData::sc_filter && *FortranData::sc_filter > 0
           ? static_cast<unsigned int>(*FortranData::sc_filter) : 0)
 , filterLh(0)
+, nwc(0)
 , filt_t0(0)
 , filt_started(false)
 , n_samples(0)
@@ -185,6 +186,15 @@ bool GpuCorrelations::initiate(const Flag Flags, const SimulationParameters SimP
             for (index_t i = 0; i < sc_step_arr_cpu.extent(0); ++i) sc_step_arr_cpu(i) = static_cast<real>(sc_step);
             w.Allocate(static_cast <long int>(nw));
             w.copy_sync(cpuCorrelations.w);
+            // Frequencies the chunk DFT computes (set_needed_frequencies), 0-based
+            std::vector<int> idx;
+            if (FortranData::sc_nwc && FortranData::sc_w_idx && *FortranData::sc_nwc > 0)
+                for (int k = 0; k < *FortranData::sc_nwc; ++k) idx.push_back(FortranData::sc_w_idx[k] - 1);
+            else
+                for (std::size_t k = 0; k < nw; ++k) idx.push_back(static_cast<int>(k));
+            nwc = static_cast<unsigned int>(idx.size());
+            widx.Allocate(static_cast<long int>(nwc));
+            GPU_MEMCPY(widx.data(), idx.data(), nwc * sizeof(int), GPU_MEMCPY_HOST_TO_DEVICE);
             // M4: destination for streamed S(q,t) chunks (host m_kt owned by Fortran).
             m_kt_host = const_cast<cpu_complex*>(cpuCorrelations.m_kt.data());
             // Same for the projected S(q,t) chunks, when the host buffers exist
@@ -246,6 +256,7 @@ void GpuCorrelations::release() {
         q.Free();
         if ((do_sc == 'Q') || (do_sc == 'Y')) {
             w.Free();
+            widx.Free();
             dt_cpu.FreeHost();
             sc_step_arr_cpu.FreeHost();
         }
@@ -511,12 +522,12 @@ void GpuCorrelations::advanceProjChunk(SC_proj& scp, unsigned int& t_cur_local) 
 void GpuCorrelations::accumulateProjChunk(SC_proj& scp, unsigned int base, unsigned int count) {
     if (count == 0 || host_transform) return;
     const std::size_t nelem = static_cast<std::size_t>(scp.qt.extent(0)) * scp.qt.extent(1) * scp.qt.extent(2);
-    const std::size_t total = nelem * nw;
+    const std::size_t total = nelem * nwc;
     const std::size_t want = (total + numThreads - 1) / numThreads;
     const unsigned int blocks = static_cast<unsigned int>(std::min<std::size_t>(want, std::size_t(1) << 24));
     const real dt_sample = delta_t * static_cast<real>(sc_step);
     GPUSwChunkAccumFlat <<<blocks, numThreads, 0, workStream>>> (
-        scp.qt.data(), scp.qw.data(), w.data(), nelem, static_cast<unsigned int>(nw),
+        scp.qt.data(), scp.qw.data(), w.data(), nelem, nwc, widx.data(),
         count, base, dt_sample, static_cast<int>(sc_max_nstep), static_cast<int>(sc_window_fun));
 }
 
@@ -552,20 +563,20 @@ void GpuCorrelations::accumulateChunkToQw(unsigned int base, unsigned int count)
     if (nser > 1) {
         // Several series per q: the flat kernel handles any element layout
         const std::size_t nelem = 3 * nser * nq;
-        const std::size_t want = (nelem * nw + numThreads - 1) / numThreads;
+        const std::size_t want = (nelem * nwc + numThreads - 1) / numThreads;
         const unsigned int blocks = static_cast<unsigned int>(std::min<std::size_t>(want, std::size_t(1) << 24));
         GPUSwChunkAccumFlat <<<blocks, numThreads, 0, workStream>>> (
-            sc.qt.data(), sc.qw.data(), w.data(), nelem, static_cast<unsigned int>(nw), count, base,
+            sc.qt.data(), sc.qw.data(), w.data(), nelem, nwc, widx.data(), count, base,
             delta_t * static_cast<real>(sc_step), static_cast<int>(sc_max_nstep), static_cast<int>(sc_window_fun));
         return;
     }
-    const unsigned int total  = static_cast<unsigned int>(3 * nq * nw);
+    const unsigned int total  = static_cast<unsigned int>(3 * nq * nwc);
     const unsigned int blocks = (total + numThreads - 1) / numThreads;
     const real dt_sample = delta_t * static_cast<real>(sc_step);
     GPUSwChunkAccum <<<blocks, numThreads, 0, workStream>>> (
         sc.qt, sc.qw, w, count, base, dt_sample,
         static_cast<int>(sc_max_nstep), static_cast<int>(sc_window_fun),
-        static_cast<unsigned int>(nq), static_cast<unsigned int>(nw));
+        static_cast<unsigned int>(nq), nwc, widx.data());
 }
 
 void GpuCorrelations::flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelations) {

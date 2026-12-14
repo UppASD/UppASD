@@ -243,6 +243,50 @@ contains
    end function uniform_mesh
 
    !---------------------------------------------------------------------------------
+   !> @brief Frequencies the direct S(q,t)->S(q,w) transform must compute
+   !> @details Only with sc_print_emax: the outputs then read j = 1..sc_nw_print;
+   !> do_sc_list also reads nw/2+1, and the sc_qhalf powder average the mirrored
+   !> indices nw+2-j. swdos is normalized and summed over the computed range.
+   !> Without sc_print_emax swdos reads the whole mesh, so nothing is skipped. The
+   !> resolution convolutions (do_conv) read neighbours across the whole mesh and
+   !> the FFT computes all frequencies anyway, so those keep the full set too.
+   !---------------------------------------------------------------------------------
+   subroutine set_needed_frequencies(cc)
+      implicit none
+      type(corr_t), intent(inout) :: cc
+      logical, dimension(:), allocatable :: need
+      integer :: j, nwp, i_stat, i_all
+
+      if (allocated(cc%w_idx)) then
+         i_all=-product(shape(cc%w_idx))*kind(cc%w_idx)
+         deallocate(cc%w_idx,stat=i_stat)
+         call memocc(i_stat,i_all,'w_idx','set_needed_frequencies')
+      end if
+      cc%nwc = cc%nw
+      if (sc_print_emax<=0.0_dblprec .or. do_conv/='N' .or. cc%sc_transform=='F' .or. cc%nw<2) return
+
+      allocate(need(cc%nw))
+      need = .false.
+      nwp = sc_nw_print(cc%nw,cc%w)
+      need(1:nwp) = .true.
+      if (cc%do_sc_list=='Y') need(1:min(cc%nw,cc%nw/2+1)) = .true.
+      if (allocated(q_mult)) then
+         if (any(q_mult>1)) then
+            do j=2,nwp
+               need(cc%nw+2-j) = .true.
+            end do
+         end if
+      end if
+      cc%nwc = count(need)
+      allocate(cc%w_idx(cc%nwc),stat=i_stat)
+      call memocc(i_stat,product(shape(cc%w_idx))*kind(cc%w_idx),'w_idx','set_needed_frequencies')
+      cc%w_idx = pack([(j,j=1,cc%nw)], need)
+      deallocate(need)
+      if (cc%nwc<cc%nw) write(*,'(1x,a,i8,a,i8,a)') 'S(q,w): computing ',cc%nwc,' of ',cc%nw, &
+         ' frequencies (the others are not written)'
+   end subroutine set_needed_frequencies
+
+   !---------------------------------------------------------------------------------
    !> @brief GPU path with sc_transform F: compute m_kw (and projections) on the host
    !> from the streamed m_kt
    !---------------------------------------------------------------------------------

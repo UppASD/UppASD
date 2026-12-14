@@ -70,7 +70,7 @@ module Correlation
    public :: correlation_wrapper,  set_correlation_average
    public :: do_sc, do_uc, do_sr, do_ur, do_vc, do_vr, do_uvc, do_suc, do_slc, do_lc, do_lr
    public :: sc, uc, vc, lc!, uvc, suc
-   public :: filter_setup, filter_correct, transform_from_kt
+   public :: filter_setup, filter_correct, transform_from_kt, set_needed_frequencies
 
 contains
 
@@ -259,6 +259,7 @@ contains
       cc%sc_filter = 0
       cc%sc_ensemble = 'C'
       cc%sc_transform = 'D'
+      cc%nwc = 0
       cc%nser = 1
       cc%sc_static_total = 'N'
       cc%sc_filter_correct = 'Y'

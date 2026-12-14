@@ -1130,6 +1130,7 @@ contains
             call filter_setup(sc,delta_t)
             ! Independent series per q: one per ensemble for incoherent averaging
             if (sc%sc_ensemble=='I') sc%nser = Mensemble
+            call set_needed_frequencies(sc)
          end if
          if(do_uc=='Q'.or.do_uc=='Y') then
             write (*,'(1x,a)') "Set up lattice correlation frequencies"
