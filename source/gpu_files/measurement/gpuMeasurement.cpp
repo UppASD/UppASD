@@ -943,16 +943,22 @@ bool GpuMeasurement::timeToMeasure(MeasurementType mtype, int step) const
     switch (mtype)
     {
         case MeasurementType::AverageMagnetization:
-            return do_avrg && (((step - 1) % *FortranData::avrg_step) == 0);
+        {
+            const int interval = static_cast<int>(*FortranData::avrg_step);
+            return do_avrg && interval > 0 && ((step - 1) % interval == 0);
+        }
 
         case MeasurementType::BinderCumulant:
             return do_cumu && ((step % *FortranData::cumu_step) == 0);
 
         case MeasurementType::SkyrmionNumber:
+        {
+            const int interval = static_cast<int>(*FortranData::skyno_step);
             return do_skyno != SkyrmionMethod::None &&
-                (((step - 1) % *FortranData::skyno_step) == 0);
+                interval > 0 && ((step - 1) % interval == 0);
+        }
                 
-  case MeasurementType::Autocorrelation:
+        case MeasurementType::Autocorrelation:
         {
             if (!do_autocorr || step < 0)
                 return false;
