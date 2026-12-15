@@ -248,6 +248,33 @@ it only needs to be about 2.5× the highest energy written. For example, with
 `sc_step 276`, `sc_nstep 3000`. Add `sc_transform F`, `sc_ensemble I` with
 several ensembles, `qpoints R` with `sc_qhalf Y`, and `do_sc_powder O`.
 
+### Projection groups (metatype 3)
+
+`do_sc_proj` projects on metatypes. `metatype 0` (default) uses the atom types
+of the posfile; `metatype 1`/`2` split them by coordination number. With
+`metatype 3` the groups are read per basis site from `metatypefile`
+(default name `metatypefile`), one `isite imeta` line per posfile site:
+
+```
+metatype      3
+metatypefile  ./metatypefile
+do_sc_proj    Q
+```
+```
+# isite imeta
+1 1
+2 1
+3 1
+4 2
+5 2
+6 2
+```
+
+Every site must be assigned; groups are numbered 1..NT_meta. Only the
+projections change, not the Hamiltonian. This is used by the spin-dynamics
+correlation paths on CPU and GPU; the CPU Monte Carlo and spin–lattice drivers
+still project on the atom types.
+
 ## 7. Remaining actions
 
 1. **Device FFT.** `sc_transform F` runs on the host. A batched cuFFT/hipFFT

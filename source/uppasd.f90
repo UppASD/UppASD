@@ -1235,6 +1235,7 @@ contains
 
       write (*,'(1x,a)') "Initialize metatype "
       call find_metatype_coordination(Natom,atype,ham,metatype)
+      if (metatype==3) call read_metatype_file(Natom,NA,anumb,metatypefile)
       call find_metanumb(Natom,NA,N1,N2,N3,Bas,C1,C2,C3,BC1,BC2,BC3,&
       coord,atype,anumb,do_ralloy,metanumb)
 

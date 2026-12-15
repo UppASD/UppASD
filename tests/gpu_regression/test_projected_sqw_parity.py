@@ -12,6 +12,7 @@ features   sc_qhalf, sc_filter (anti-aliasing), sc_print_emax (restricted DFT),
            sc_powder_nmax (shell subsampling) and sc_static_total, with projections.
 ensembles  two ensembles with sc_ensemble I (per-ensemble series) and
            sc_transform F (host FFT of the streamed S(q,t)).
+metatype3  user-defined projection groups (metatype 3, metatypefile).
 
 The CPU reference can be exercised on its own with --cpu-only (no GPU needed),
 which checks that the reference runs and produces every compared file.
@@ -69,6 +70,14 @@ CASES = {
                       "qpoints": "C", "sc_ensemble": "I", "sc_transform": "F", "do_sc_powder": "Y"},
         "file_overrides": {"momfile": "1 1 2.2 0.3 0.1 0.95\n2 1 1.5 -0.2 0.25 0.9\n"},
         "files": ["sqw.*.out", "sqw_proj.*.out", "sqw_powder.*.out", "sqw_proj_powder.*.out"],
+    },
+    "metatype3": {
+        "atoms": 54,
+        "overrides": {"ncell": "3 3 3", "Nstep": "200", "sc_step": "2", "sc_nstep": "100",
+                      "do_sc": "Y", "sc_sep": "10", "do_sc_proj": "Y", "qpoints": "C",
+                      "metatype": "3", "metatypefile": "./metatypefile", "do_sc_powder": "Y"},
+        "file_overrides": {"metatypefile": "# isite imeta (sites swapped)\n1 2\n2 1\n"},
+        "files": ["sq_proj.*.out", "sqw_proj.*.out", "sqw_proj_powder.*.out"],
     },
 }
 

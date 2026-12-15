@@ -31,6 +31,7 @@ module InputData
    integer :: block_size                                    !< Size of the blocking parameter for the macro cell creation
    integer :: metatype                                      !< Flag for finding metatypes according to Hamiltonian symmetry
    integer :: metanumb                                      !< Flag for finding metatypes according to boundary conditions
+   character(len=35) :: metatypefile                        !< Basis site -> metatype map for metatype 3
    integer, dimension(:), allocatable :: acomp              !< Atom component
    integer, dimension(:), allocatable :: asite              !< Atom site
    integer, dimension(:), allocatable :: anumb_inp          !< Atom number in cell
@@ -345,6 +346,7 @@ contains
       block_size        = 1
       metatype          = 0
       metanumb          = 0
+      metatypefile      = 'metatypefile'
       relaxed_if        = 'Y'
       fixed_if          = 'Y'
 

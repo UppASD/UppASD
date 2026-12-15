@@ -121,7 +121,9 @@ contains
             end do
          end do
          NT_meta=2
-      else if (metatype==0) then
+      else
+         ! metatype 0: the atom types. metatype 3 starts from these and is then
+         ! overwritten from metatypefile by read_metatype_file
          NT_meta=NT
          atype_meta=atype
       end if
@@ -132,6 +134,63 @@ contains
 
    end subroutine find_metatype_coordination
 
+
+   !---------------------------------------------------------------------------------
+   !> @brief User-defined metatypes (metatype 3): read "isite imeta" lines, one per
+   !> basis site of the posfile, and give every atom the metatype of its site
+   !> @details Lines starting with #, % or ! are comments. Every basis site must be
+   !> assigned; the metatypes should be numbered 1..NT_meta without gaps.
+   !---------------------------------------------------------------------------------
+   subroutine read_metatype_file(Natom,NA,anumb,mfile)
+      implicit none
+      integer, intent(in) :: Natom    !< Number of atoms
+      integer, intent(in) :: NA       !< Number of atoms in one cell
+      integer, dimension(Natom), intent(in) :: anumb !< Basis site of each atom
+      character(len=*), intent(in) :: mfile !< File name
+
+      integer, dimension(NA) :: site_meta
+      integer :: isite, imeta, iatom, ios, iunit, it
+      logical :: exists
+      character(len=256) :: line
+
+      inquire(file=trim(mfile), exist=exists)
+      if (.not.exists) then
+         write(*,'(1x,3a)') 'ERROR: metatype 3: metatypefile "',trim(mfile),'" not found'
+         stop
+      end if
+
+      site_meta = 0
+      open(newunit=iunit, file=trim(mfile), status='old', action='read')
+      do
+         read(iunit,'(a)',iostat=ios) line
+         if (ios/=0) exit
+         line = adjustl(line)
+         if (len_trim(line)==0 .or. scan(line(1:1),'#%!')>0) cycle
+         read(line,*,iostat=ios) isite, imeta
+         if (ios/=0 .or. isite<1 .or. isite>NA .or. imeta<1) then
+            write(*,'(1x,a,i0,2a)') 'ERROR: metatypefile: expected "isite imeta" with 1<=isite<=', NA, &
+               ' and imeta>=1, got: ', trim(line)
+            stop
+         end if
+         site_meta(isite) = imeta
+      end do
+      close(iunit)
+
+      if (any(site_meta==0)) then
+         write(*,'(1x,a,i0,a)') 'ERROR: metatypefile: basis site ', minloc(site_meta,1), ' has no metatype'
+         stop
+      end if
+
+      do iatom=1,Natom
+         atype_meta(iatom) = site_meta(anumb(iatom))
+      end do
+      NT_meta = maxval(site_meta)
+      do it=1,NT_meta
+         if (.not.any(site_meta==it)) write(*,'(1x,a,i0,a)') 'WARNING: metatypefile: metatype ', it, &
+            ' has no sites (its projected outputs will be zero)'
+      end do
+      write(*,'(1x,a,i0,3a)') 'User-defined metatypes: ', NT_meta, ' groups read from ', trim(mfile)
+   end subroutine read_metatype_file
 
    subroutine find_metanumb(Natom,NA,N1,N2,N3,Bas,C1,C2,C3,BC1,BC2,BC3,&
       coord,atype,anumb,do_ralloy,metanumb)
