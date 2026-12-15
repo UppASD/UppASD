@@ -18,6 +18,7 @@
 #include "measurementQueue.hpp"
 #include "cpuRestMeasurement.hpp"
 #include "autocorrelation_kernels.hpp"
+#include <cmath>
 
 
 class GpuMeasurement : public Measurable
@@ -39,7 +40,8 @@ public:
     void flushMeasurements(size_t mstep) override;
 
 private:
-    bool timeToMeasure(MeasurementType mtype, size_t mstep) const;
+    int samplingStep(std::size_t mstep) const;
+    bool timeToMeasure(MeasurementType mtype, int step) const;
     template<typename T> inline void fill_index(Vector<real>& iter, T step, size_t& count);
     void saveToFile(MeasurementType mtype);
     void calculateEmomMSum();
@@ -68,6 +70,8 @@ private:
     const char do_avrg_projch;
     const char do_cumu_proj;
     const char do_cumu_projch;
+    const char logsamp;
+    int sstep;
 
     bool do_jtensor;
     const int do_ralloy;

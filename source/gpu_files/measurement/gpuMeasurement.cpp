@@ -76,6 +76,7 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , fcinv(mub / mry)
 , energySums_kernel_threads(256, 1, 1)
 , energySums_kernel_blocks(mm::ceil_div(N, energySums_kernel_threads.x), M, 1)
+, logsamp(*FortranData::logsamp)
 
 {
     
@@ -476,16 +477,20 @@ GpuMeasurement::~GpuMeasurement()
 }
 
 
-void GpuMeasurement::measure(std::size_t mstep)
-{
+void GpuMeasurement::measure(std::size_t mstep){
     cpuMeas.measure(mstep);
 
-    --mstep; // this is because the simulation loop begins at 1 because of Fortran indexing
+   
+    sstep = samplingStep(mstep);
+    const bool validSstep = (sstep >= 0);
 
-    const bool avrg = timeToMeasure(MeasurementType::AverageMagnetization, mstep);
-    const bool cumu = timeToMeasure(MeasurementType::BinderCumulant, mstep);
-    const bool energy = timeToMeasure(MeasurementType::Energy, mstep);
-    const bool autocorr = timeToMeasure(MeasurementType::Autocorrelation, mstep);
+    --mstep;
+    const int linearStep = static_cast<int>(mstep);
+
+    const bool avrg = validSstep && timeToMeasure(MeasurementType::AverageMagnetization, sstep);
+    const bool cumu = validSstep && timeToMeasure(MeasurementType::BinderCumulant, sstep);
+    const bool energy = timeToMeasure(MeasurementType::Energy, linearStep);
+    const bool autocorr = validSstep && timeToMeasure(MeasurementType::Autocorrelation, sstep);
 
     if (avrg || cumu)
     {
@@ -517,7 +522,7 @@ void GpuMeasurement::measure(std::size_t mstep)
         stopwatch.add("binder cumulant");
     }
 
-    if (timeToMeasure(MeasurementType::SkyrmionNumber, mstep))
+    if (validSstep && timeToMeasure(MeasurementType::SkyrmionNumber, sstep))
     {
         measureSkyrmionNumber(mstep);
         stopwatch.add("skyrmion number");
@@ -760,7 +765,7 @@ void GpuMeasurement::measureAutocorrelation(std::size_t mstep)
  
    // printf("sw_next = %i, mstep = %i\n", sw_next, mstep);
 
-    if (((mstep % ac_step) == 0)||(mstep == sw_curr)){
+    //if (((mstep % ac_step) == 0)||(mstep == sw_curr)){
         // All waiting times are evaluated, unsampled ones give zero (as in the CPU buffer_autocorr)
         ac_blocks = {ac_blocksX, nspinwait, 1};
         real norm = 1/(static_cast<real>(gpuLattice.emom.extent(1)*gpuLattice.emom.extent(2)));
@@ -781,7 +786,7 @@ void GpuMeasurement::measureAutocorrelation(std::size_t mstep)
             saveToFile(MeasurementType::Autocorrelation);
 
         }
-    }
+   // }
    
 }
    
@@ -933,25 +938,40 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
 }
 
 
-bool GpuMeasurement::timeToMeasure(MeasurementType mtype, size_t mstep) const
+bool GpuMeasurement::timeToMeasure(MeasurementType mtype, int step) const
 {
     switch (mtype)
     {
         case MeasurementType::AverageMagnetization:
-            return do_avrg && ((mstep % *FortranData::avrg_step) == 0);
+            return do_avrg && (((step - 1) % *FortranData::avrg_step) == 0);
 
         case MeasurementType::BinderCumulant:
-            return do_cumu && ((mstep % *FortranData::cumu_step) == 0);
+            return do_cumu && ((step % *FortranData::cumu_step) == 0);
 
         case MeasurementType::SkyrmionNumber:
-            return do_skyno != SkyrmionMethod::None && ((mstep % *FortranData::skyno_step) == 0);
-        
-        case MeasurementType::Autocorrelation: {
-            return (do_autocorr) && (((mstep % ac_step) == 0)||(mstep== sw_curr));//TODO
+            return do_skyno != SkyrmionMethod::None &&
+                (((step - 1) % *FortranData::skyno_step) == 0);
+                
+  case MeasurementType::Autocorrelation:
+        {
+            if (!do_autocorr || step < 0)
+                return false;
+
+            const int acStep = step - 1;
+            
+            if ((acStep % static_cast<int>(ac_step)) == 0)
+                return true;
+
+            for (unsigned int i = 0; i < nspinwait; ++i)
+            {
+                if (static_cast<int>(spinwaittable_cpu(i)) == acStep)
+                    return true;
+            }
+                return false;
         }
 
         case MeasurementType::Energy:
-            return do_gpu_measurements && (do_ene>0) && ((mstep % *FortranData::ene_step) == 0);
+            return do_gpu_measurements && (do_ene>0) && ((step % *FortranData::ene_step) == 0);
 
         default:
             throw std::invalid_argument("Not yet implemented.");
@@ -978,4 +998,21 @@ inline void GpuMeasurement::fill_index(Vector<real>& iter, T step, size_t& count
     else {
         iter(count) = static_cast<real>(step);
     }
+}
+
+int GpuMeasurement::samplingStep(std::size_t mstep) const
+{
+    if (logsamp != 'Y')
+        return static_cast<int>(mstep);
+
+    if (mstep <= 1)
+        return 0;
+
+    const int tstep = static_cast<int>(
+        std::log(static_cast<real>(mstep)) * static_cast<real>(10));
+
+    const int pstep = static_cast<int>(
+        std::log(static_cast<real>(mstep - 1)) * static_cast<real>(10));
+
+    return (tstep > pstep) ? tstep : -1;
 }

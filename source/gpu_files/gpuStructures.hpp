@@ -27,6 +27,7 @@ struct Flag {
    char do_sc_proj;
    char do_sc_projch;
    int do_ene;
+   char logsamp;
 };
 
 struct SimulationParameters {    

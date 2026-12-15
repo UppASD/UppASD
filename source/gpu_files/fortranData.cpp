@@ -88,6 +88,7 @@ char* FortranData::do_avrg_proj;
 char* FortranData::do_avrg_projch;
 char* FortranData::do_cumu_proj;
 unsigned int* FortranData::do_ralloy;
+char* FortranData::logsamp;
 
 // Matrices
 unsigned int * FortranData::aHam;
@@ -160,7 +161,7 @@ void FortranData::setFlagPointers(unsigned int* p_do_dm, unsigned int* p_do_jten
                                   unsigned int* p_plotenergy, char* p_do_autocorr, char* p_do_tottraj,
                                   unsigned int* p_ntraj, char* p_do_cuda_measurements, char* p_do_skyno, char* p_do_sc,
                                   char* p_do_gpu_correlations, char* p_real_time_measure, char* p_do_sc_proj, char* p_do_sc_projch,
-                                  unsigned int* p_do_ralloy){
+                                  unsigned int* p_do_ralloy, char* p_logsamp){
 
 
    do_dm = p_do_dm;
@@ -181,7 +182,7 @@ void FortranData::setFlagPointers(unsigned int* p_do_dm, unsigned int* p_do_jten
    do_avrg_projch = p_do_projch_avrg;
    do_cumu_proj = p_do_cumu_proj;
    do_ralloy = p_do_ralloy;
-   
+   logsamp = p_logsamp;
 }
 
 void FortranData::setConstantPointers(char* p_stt, int* p_SDEalgh, unsigned int* p_rstep, unsigned int* p_nstep,
@@ -362,80 +363,7 @@ void FortranData::setCorrelationPointers(real* p_q, real* p_r_mid, real* p_coord
    m_kw_projch = reinterpret_cast<cpu_complex*>(p_m_kw_projch);
 
 }
-/*void FortranData::setConstantPointers(char* p1, int* p2, unsigned int* p3, unsigned int* p4, unsigned int* p5,
-                                      unsigned int* p6, unsigned int* p7, real* p8, real* p9, real* p10,
-                                      real* p11, real* p12, real* p13, real* p14, int* p15, char* p16,
-                                      unsigned int* p17, unsigned int* p18, unsigned int* p19,
-                                      unsigned int* p20, unsigned int* p21, real * p_Temp, unsigned int* p_ipmcnphase, unsigned int* p_mcnstep,
-                                      unsigned int * p_ipnphase) {
-   stt = p1;
-   SDEalgh = p2;
 
-   rstep = p3;
-   nstep = p4;
-   Natom = p5;
-   nHam = p21;
-   Mensemble = p6;
-   max_no_neigh = p7;
-
-   delta_t = p8;
-   gamma = p9;
-   k_bolt = p10;
-   mub = p11;
-   damping = p12;
-
-   binderc = p13;
-   mavg = p14;
-
-   mompar = p15;
-   initexc = p16;
-
-   do_dm = p17;
-   max_no_dmneigh = p18;
-   do_jtensor = p19;
-   do_aniso = p20;
-   Temp = p_Temp;
-   ipnphase = p_ipnphase;
-   ipmcnphase = p_ipmcnphase;
-   mcnstep = p_mcnstep;
-}*/
-
-/*void FortranData::setMatrixPointers(real* p1, unsigned int* p2, unsigned int* p3, real* p4, real* p5,
-                                    real* p6, real* p7, real* p8, real* p9, real* p10, real* p11, real* p12,
-                                    real* p13, real* p14, real* p15, real* p16, unsigned int* p17,
-                                    unsigned int* p18, real* p19, real* p20, real* p21, unsigned int* p22,
-                                    real* p23, unsigned int* p24, real * p_ipTem   m_k_proj = p_m_k_proj;
-   m_k_projch = p_m_k_projch;p, unsigned int * p_ipmcnstep,
-                                    real * p_ipTemp_array, unsigned int* p_ipnstep) {
-   ncoup = p1;
-   nlist = p2;
-   nlistsize = p3;
-   beff = p4;
-   b2eff = p5;
-   emomM = p6;
-   emom = p7;
-   emom2 = p8;
-   external_field = p9;
-   mmom = p10;
-   btorque = p11;
-   temperature = p12;
-   mmom0 = p13;
-   mmom2 = p14;
-   mmomi = p15;
-   dmvect = p16;
-   dmlist = p17;
-   dmlistsize = p18;
-   j_tensor = p19;
-   kaniso = p20;
-   eaniso = p21;
-   taniso = p22;
-   sb = p23;
-   aHam = p24;
-   ipTemp = p_ipTemp;
-   ipmcnstep = p_ipmcnstep;
-   ipTemp_array = p_ipTemp_array;
-   ipnstep = p_ipnstep;
-}*/
 
 void FortranData::setInputDataPointers(int* p1, int* p2, int* p3) {
    gpu_mode = p1;
@@ -448,11 +376,11 @@ extern "C" void fortrandata_setflags_(unsigned int* p_do_dm, unsigned int* p_do_
    char* p_do_avrg, char* p_do_proj_avrg, char* p_do_projch_avrg, char* p_do_cumu, char* p_do_cumu_proj,
    unsigned int* p_plotenergy, char* p_do_autocorr, char* p_do_tottraj,
    unsigned int* p_ntraj, char* p_do_cuda_measurements, char* p_do_skyno, char* p_do_sc, char* p_do_gpu_correlations,
-   char* p_real_time_measure, char* p_do_sc_proj, char* p_do_sc_projch, unsigned int* p_do_ralloy) {
+   char* p_real_time_measure, char* p_do_sc_proj, char* p_do_sc_projch, unsigned int* p_do_ralloy, char* p_logsamp) {
 FortranData::setFlagPointers(
    p_do_dm, p_do_jtensor, p_do_anisotropy, p_do_avrg, p_do_proj_avrg, p_do_projch_avrg, p_do_cumu, p_do_cumu_proj,  p_plotenergy, 
    p_do_autocorr, p_do_tottraj, p_ntraj, p_do_cuda_measurements, p_do_skyno, p_do_sc, p_do_gpu_correlations,
-   p_real_time_measure, p_do_sc_proj, p_do_sc_projch, p_do_ralloy);
+   p_real_time_measure, p_do_sc_proj, p_do_sc_projch, p_do_ralloy, p_logsamp);
 }
 
 extern "C" void fortrandata_setconstants_(char* p_stt, int* p_SDEalgh, unsigned int* p_rstep, unsigned int* p_nstep,

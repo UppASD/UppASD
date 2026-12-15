@@ -132,6 +132,7 @@ public:
    static char* do_avrg_proj;
    static char* do_avrg_projch;
    static char* do_cumu_proj;
+   static char* logsamp;
 
 
    // Matrices / vectors
@@ -214,7 +215,7 @@ public:
                                 char*p_do_cumu_projo, unsigned int* p_plotenergy, char* p_do_autocorr, char* p_do_tottraj,
                                 unsigned int* p_ntraj, char* p_do_cuda_measurements, char* p_do_skyno, char* p_do_sc,
                                 char* p_do_gpu_correlations, char* p_real_time_measure, 
-                                char* p_do_sc_proj, char* p_do_sc_projch, unsigned int* p_do_ralloy);
+                                char* p_do_sc_proj, char* p_do_sc_projch, unsigned int* p_do_ralloy, char* logsamp);
 
     static void setConstantPointers(char* p_stt, int* p_SDEalgh, unsigned int* p_rstep, unsigned int* p_nstep,
                                     unsigned int* p_Natom, unsigned int* p_Mensemble, unsigned int* p_max_no_neigh, 

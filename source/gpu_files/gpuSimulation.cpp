@@ -49,6 +49,7 @@ void GpuSimulation::initiateConstants() {
     Flags.do_sc_projch = *FortranData::do_sc_projch;
     Flags.do_ene = *FortranData::do_ene;
     Flags.do_gpu_measurements = ((*FortranData::do_cuda_measurements == 'Y')? true : false);
+    Flags.logsamp = *FortranData::logsamp;
     //Flags.do_avrg = static_cast<bool>(*FortranData::do_avrg);
     //Flags.do_cumu = static_cast<bool>(*FortranData::do_cumu);
 
