@@ -775,7 +775,7 @@ void GpuMeasurement::measureAutocorrelation(std::size_t mstep)
 
         calc_autocorr_block<<<ac_blocks, ac_threads>>>(ac_block_gpu, spinwait_gpu, gpuLattice.emom);
         ASSERT_GPU_KERNEL("calc_autocorr_block");
-        calc_autocorr_final<<<(sw_curIdx + 1), ac_maxBlocks>>>(ac_block_gpu, autocorr_buff_gpu, norm, ac_count, ac_blocksX);
+        calc_autocorr_final<<<nspinwait, ac_maxBlocks>>>(ac_block_gpu, autocorr_buff_gpu, norm, ac_count, ac_blocksX);
         ASSERT_GPU_KERNEL("calc_autocorr_final");
 
         fill_index(indxb_ac, mstep + 1, ac_count);
