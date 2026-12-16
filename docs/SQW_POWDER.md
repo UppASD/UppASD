@@ -195,7 +195,12 @@ with a real window, Re S(−q,ω) = Re S(q,−ω). On the uniform frequency mesh
 is stored at index nw+2−j, which is computed anyway. The mesh keeps q = 0 and
 one half-space; the powder average takes −q from the mirrored frequency. This
 is exact (no symmetry assumption) and halves everything that scales with nq.
-Per-q files, S(r) and `swdos` list only the kept half.
+Non-reciprocal magnons (ħω(q) ≠ ħω(−q), e.g. from DMI) are consistent with
+this: they mean S(q,ω) ≠ S(q,−ω), and the −q branch sits at the negative
+frequencies of m(q,t), which the powder average uses. For a DM chain with
+ħω(±0.1) = 56/11 meV the halved and full meshes give identical powder spectra.
+Per-q files, S(r) and `swdos` list only the kept half; the per-q files only
+contain ω ≥ 0, so use `sc_qhalf N` to see ±q dispersions per q.
 
 **`sc_filter K` (anti-aliasing).** Snapshot sampling every `sc_step` steps
 folds all precession above E_Nyquist back into the sampled range, so E_Nyquist

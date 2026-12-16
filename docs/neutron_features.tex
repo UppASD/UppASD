@@ -106,6 +106,14 @@ $\mathrm{Re}\,S(-\q,\omega)=\mathrm{Re}\,S(\q,-\omega)$, and $-\omega$ is
 already contained in the uniform frequency mesh. Only one $\q$ of each $\pm\q$
 pair is computed; this is exact (no symmetry assumption, valid with DM
 interactions or fields) and halves all $\q$-dependent cost and memory.
+Non-reciprocal magnons, $\hbar\omega(\q)\neq\hbar\omega(-\q)$, are no
+contradiction: they mean $S(\q,\omega)\neq S(\q,-\omega)$, and the $-\q$
+branch is carried by the negative frequencies of $\m(\q,t)$, which enter the
+powder average. (For a DM chain with
+$\hbar\omega(\pm0.1)=56/11$~meV the halved and full meshes give identical
+powder spectra.) The per-$\q$ files list only $\omega\ge0$, so with
+\kw{sc\_qhalf Y} they show only the kept half; use \kw{sc\_qhalf N} to inspect
+$\pm\q$ dispersions directly.
 
 \paragraph{Shell subsampling (\kw{sc\_powder\_nmax}).}
 The number of commensurate points in a shell grows as $4\pi Q^2\Delta Q$. Large
