@@ -62,10 +62,11 @@ namespace kernels::measurement
     };
 
     enum class ProjectionMapMode : int
-{
-    Mapped1Based,
-    SiteModulo
-};
+    {
+        Mapped1Based,
+        SiteModulo
+    };
+
 
 
     // ----------------------------- kernels: declarations ----------------------------
@@ -185,7 +186,14 @@ __global__ void projectedSumsFinalize(const GpuTensor<real, 4> blockParts, uint 
 
 __global__ void sumProjectedGroupsToTotal(const GpuTensor<real, 3> projectedSums, uint nGroups, GpuTensor<real, 2> totalSums);
 
-    // ----------------------------- small helpers (host) -----------------------------
+__global__ void projectedAverageMagnetizationPartial(const GpuTensor<real, 3> projectedSums, uint nGroups, uint ensembles,
+                                    real normalization, GpuTensor<AvgMPart, 2> blockParts);
+
+__global__ void projectedAverageMagnetizationFinalize(const GpuTensor<AvgMPart, 2> blockParts, uint nBlocks, uint nGroups,
+                                    uint ensembles, GpuTensor<AverageMagnetizationData, 2> output, uint bufferIndex); 
+
+
+// ----------------------------- small helpers (host) -----------------------------
     template<class T>
     inline uint ceil_div(T a, T b) { return (a + b - T(1)) / b; }
 

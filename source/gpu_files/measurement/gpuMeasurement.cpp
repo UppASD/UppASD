@@ -749,24 +749,34 @@ void GpuMeasurement::measureAverageMagnetization(std::size_t mstep)
     }
 }
 
-void GpuMeasurement::measureProjAverageMagnetization(size_t mstep){
+void GpuMeasurement::measureProjAverageMagnetization(size_t mstep)
+{
+    const size_t smem = mm::nwarps(mavg_proj_kernel_threads) * sizeof(real);
+    const real normalization = static_cast<real>(NX * NY * NZ);
 
     if (do_avrg_proj == 'Y')
     {
-       // const bool write_total = totalSumOwner == TotalSumOwner::TypeAverage;
+        mm::projectedAverageMagnetizationPartial<<<mavg_proj_kernel_blocks, mavg_proj_kernel_threads, smem, workStream>>>(emomMEnsembleNTSums,
+                                        NT, M, normalization, mavg_proj_partial_buff);
+        ASSERT_GPU_KERNEL("projectedAverageMagnetizationPartial_type");
 
-        // TODO: type-projected accumulation and finalization.
-        // Also produce emomMEnsembleSums if write_total.
+        mm::projectedAverageMagnetizationFinalize<<<dim3(NT, 1, 1), mavg_proj_kernel_threads, smem, workStream>>>(mavg_proj_partial_buff,
+                                        mavg_proj_kernel_blocks.x, NT, M, mavg_proj_buff_gpu, mavg_count);
+        ASSERT_GPU_KERNEL("projectedAverageMagnetizationFinalize_type");
     }
     else if (do_avrg_proj == 'A')
     {
-      //  const bool write_total = totalSumOwner == TotalSumOwner::SiteAverage;
+        mm::projectedAverageMagnetizationPartial<<<mavg_proj_kernel_blocks, mavg_proj_kernel_threads, smem, workStream>>>(emomMEnsembleNASums,
+                                        NA, M, normalization, mavg_proj_partial_buff);
+        ASSERT_GPU_KERNEL("projectedAverageMagnetizationPartial_site");
 
-        // TODO: site-projected accumulation and finalization.
-        // Also produce emomMEnsembleSums if write_total.
+        mm::projectedAverageMagnetizationFinalize<<<dim3(NA, 1, 1), mavg_proj_kernel_threads, smem, workStream>>>(mavg_proj_partial_buff,
+                                        mavg_proj_kernel_blocks.x, NA, M, mavg_proj_buff_gpu, mavg_count);
+        ASSERT_GPU_KERNEL("projectedAverageMagnetizationFinalize_site");
     }
-
 }
+
+
 void GpuMeasurement::measureProjchAverageMagnetization(size_t mstep){
     //const bool write_total = totalSumOwner == TotalSumOwner::ChemicalAverage;
 
@@ -1017,11 +1027,50 @@ void GpuMeasurement::calculateTypeProjSums(bool write_total)
     }
 }
 
-void GpuMeasurement::calculateSiteProjSums(bool write_total){
+void GpuMeasurement::calculateSiteProjSums(bool write_total)
+{
+    const size_t smem = mm::nwarps(sumOverAtomsProj_kernel_threads) * sizeof(real);
 
+    const auto map_mode = do_ralloy ? mm::ProjectionMapMode::Mapped1Based: mm::ProjectionMapMode::SiteModulo;
+
+    mm::projectedSumsPartial<<<sumOverAtoms_NA_kernel_blocks, sumOverAtomsProj_kernel_threads, smem, workStream>>>(gpuLattice.emomM,
+                            asite_ch_gpu, NA, 3, map_mode, emomMEnsembleNASums_partial);
+    ASSERT_GPU_KERNEL("projectedSumsPartial_site");
+
+    mm::projectedSumsFinalize<<<sumOverAtoms_NA_reduce_kernel_blocks,sumOverAtoms_reduce_kernel_threads,smem,workStream >>>(emomMEnsembleNASums_partial,
+                            sumOverAtoms_NA_kernel_blocks.x, NA, M, 3, emomMEnsembleNASums);
+    ASSERT_GPU_KERNEL("projectedSumsFinalize_site");
+
+    if (write_total)
+    {
+        const dim3 grid(3, M, 1);
+        const size_t total_smem = mm::nwarps(sumOverAtoms_reduce_kernel_threads) * sizeof(real);
+
+        mm::sumProjectedGroupsToTotal<<<grid, sumOverAtoms_reduce_kernel_threads, total_smem, workStream>>>(emomMEnsembleNASums,
+                            NA, emomMEnsembleSums);
+        ASSERT_GPU_KERNEL("sumProjectedGroupsToTotal_site");
+    }
 }
-void GpuMeasurement::calculateProjchSums(bool write_total){
 
+void GpuMeasurement::calculateProjchSums(bool write_total)
+{
+    const size_t smem = mm::nwarps(sumOverAtomsProj_kernel_threads) * sizeof(real);
+
+    mm::projectedSumsPartial<<<sumOverAtoms_NC_kernel_blocks, sumOverAtomsProj_kernel_threads, smem, workStream>>>(gpuLattice.emomM,
+                                        achem_ch_gpu, Nchmax, 4, mm::ProjectionMapMode::Mapped1Based, emomMEnsembleNCSums_partial);
+    ASSERT_GPU_KERNEL("projectedSumsPartial_chemical");
+
+    mm::projectedSumsFinalize<<<sumOverAtoms_NC_reduce_kernel_blocks, sumOverAtoms_reduce_kernel_threads, smem, workStream>>>(emomMEnsembleNCSums_partial,
+                                        sumOverAtoms_NC_kernel_blocks.x, Nchmax, M, 4, emomMEnsembleNCSums);
+    ASSERT_GPU_KERNEL("projectedSumsFinalize_chemical");
+
+    if (write_total)
+    {
+        const dim3 grid(3, M, 1);
+        const size_t total_smem = mm::nwarps(sumOverAtoms_reduce_kernel_threads) * sizeof(real);
+        mm::sumProjectedGroupsToTotal<<<grid, sumOverAtoms_reduce_kernel_threads, total_smem, workStream>>>(emomMEnsembleNCSums, Nchmax, emomMEnsembleSums);
+        ASSERT_GPU_KERNEL("sumProjectedGroupsToTotal_chemical");
+    }
 }
 
 void GpuMeasurement::saveToFile(MeasurementType mtype)
