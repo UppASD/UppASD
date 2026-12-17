@@ -102,8 +102,10 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
     const bool need_avrg_chem = do_avrg && do_avrg_projch == 'Y';
     const bool need_cumu_type = do_cumu_proj == 'Y';
     const bool need_type_map = need_avrg_type || need_cumu_type;
-    const bool need_asite_map = do_ralloy && (need_avrg_site || need_avrg_type);
+    const bool need_asite_map = do_ralloy && need_avrg_site;
+ 
     const index_t nblocks = static_cast<index_t>(mm::ceil_div(N, sumOverAtomsProj_kernel_threads.x));
+
 
     if (need_type_map)
     {
@@ -440,7 +442,7 @@ void GpuMeasurement::release(){
     const bool need_cumu_type = do_cumu_proj == 'Y';
 
     const bool need_type_map = need_avrg_type || need_cumu_type;
-    const bool need_asite_map = do_ralloy && (need_avrg_site || need_avrg_type);
+    const bool need_asite_map = do_ralloy && need_avrg_site ;
 
 
     if (do_avrg || do_cumu)
