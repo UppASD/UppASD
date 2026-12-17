@@ -1133,8 +1133,7 @@ __global__ void kernels::measurement::projectedSumsFinalize(const GpuTensor<real
     {
         real sum = block_reduce_sum_1d(local[c], shared);
 
-        if (threadIdx.x == 0)
-            projectedSums(c, group, ensemble) = sum;
+        if (threadIdx.x == 0) projectedSums(c, group, ensemble) = sum;
 
         __syncthreads();
     }
@@ -1153,6 +1152,5 @@ __global__ void kernels::measurement::sumProjectedGroupsToTotal(const GpuTensor<
 
     real total = block_reduce_sum_1d(local, shared);
 
-    if (threadIdx.x == 0)
-        totalSums(component, ensemble) = total;
+    if (threadIdx.x == 0) totalSums(component, ensemble) = total;
 }

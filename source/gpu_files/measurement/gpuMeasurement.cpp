@@ -992,8 +992,27 @@ void GpuMeasurement::calculateEnergySumsOverAtoms()
     ASSERT_GPU_KERNEL("sumEnergyOverAtoms_finalize");
 }
 
-void GpuMeasurement::calculateTypeProjSums(bool write_total){
+void GpuMeasurement::calculateTypeProjSums(bool write_total)
+{
+    const size_t smem = mm::nwarps(sumOverAtomsProj_kernel_threads) * sizeof(real);
 
+    mm::projectedSumsPartial<<<sumOverAtoms_NT_kernel_blocks, sumOverAtomsProj_kernel_threads,smem, workStream>>>(gpuLattice.emomM,
+                                        atype_gpu,NT,3,mm::ProjectionMapMode::Mapped1Based, emomMEnsembleNTSums_partial);
+                                        
+    ASSERT_GPU_KERNEL("projectedSumsPartial_type");
+
+    mm::projectedSumsFinalize<<<dim3(NT, M, 1),sumOverAtoms_reduce_kernel_threads,smem, workStream>>>(emomMEnsembleNTSums_partial,
+                                                sumOverAtoms_NT_kernel_blocks.x, NT, M,3,emomMEnsembleNTSums);
+    ASSERT_GPU_KERNEL("projectedSumsFinalize_type");
+
+    if (write_total)
+    {
+        const dim3 grid(3, M, 1);
+        const size_t total_smem =mm::nwarps(sumOverAtoms_reduce_kernel_threads) * sizeof(real);
+
+        mm::sumProjectedGroupsToTotal<<<grid, sumOverAtoms_reduce_kernel_threads, total_smem, workStream>>>(emomMEnsembleNTSums, NT, emomMEnsembleSums);
+        ASSERT_GPU_KERNEL("sumProjectedGroupsToTotal_type");
+    }
 }
 
 void GpuMeasurement::calculateSiteProjSums(bool write_total){
