@@ -1345,3 +1345,109 @@ __global__ void kernels::measurement::projectedChemicalAverageMagnetizationFinal
     r = block_reduce_sum_1d(smag, shared);
     if (threadIdx.x == 0) output(group, bufferIndex).sum_magnitude = r / ensembles;
 }
+
+__global__ void kernels::measurement::projectedBinderCumulantPartial(const GpuTensor<real, 3> projectedSums, const GpuVector<int> groupCounts,
+                                                        uint nGroups, uint ensembles, GpuTensor<BinderPart, 2> blockParts)
+{
+    const uint group = blockIdx.y;
+    if (group >= nGroups) return;
+
+    const uint groupCount = groupCounts(group);
+    if (groupCount == 0) return;
+
+    const real atoms_inv = real(1) / static_cast<real>(groupCount);
+    const uint stride = blockDim.x * gridDim.x;
+
+    real s1 = 0, s2 = 0, s4 = 0;
+
+    for (uint ensemble = blockIdx.x * blockDim.x + threadIdx.x; ensemble < ensembles; ensemble += stride)
+    {
+        const real mx = projectedSums(0, group, ensemble) * atoms_inv;
+        const real my = projectedSums(1, group, ensemble) * atoms_inv;
+        const real mz = projectedSums(2, group, ensemble) * atoms_inv;
+        const real m = vnorm3(mx, my, mz);
+        const real m2 = m * m;
+
+        s1 += m;
+        s2 += m2;
+        s4 += m2 * m2;
+    }
+
+    extern __shared__ real shared[];
+
+    real r = block_reduce_sum_1d(s1, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).s1 = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(s2, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).s2 = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(s4, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).s4 = r;
+}
+
+__global__ void kernels::measurement::projectedBinderCumulantFinalize(const GpuTensor<BinderPart, 2> blockParts, uint nBlocks, const GpuVector<int> groupCounts,
+                                                        uint nGroups, uint ensembles, real temp, real mub, real k_bolt, GpuVector<BinderCumulantData> cumulativeData)
+{
+    const uint group = blockIdx.x;
+    if (group >= nGroups) return;
+
+    const uint groupCount = groupCounts(group);
+    if (groupCount == 0) return;
+
+    real s1 = 0, s2 = 0, s4 = 0;
+
+    for (uint b = threadIdx.x; b < nBlocks; b += blockDim.x)
+    {
+        s1 += blockParts(b, group).s1;
+        s2 += blockParts(b, group).s2;
+        s4 += blockParts(b, group).s4;
+    }
+
+    extern __shared__ real shared[];
+
+    real S1 = 0, S2 = 0, S4 = 0;
+
+    real r = block_reduce_sum_1d(s1, shared);
+    if (threadIdx.x == 0) S1 = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(s2, shared);
+    if (threadIdx.x == 0) S2 = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(s4, shared);
+    if (threadIdx.x == 0) S4 = r;
+    __syncthreads();
+
+    if (threadIdx.x == 0)
+    {
+        BinderCumulantData& d = cumulativeData(group);
+
+        const real w_new = static_cast<real>(ensembles);
+        const real total_weight = d.cumutotw + w_new;
+
+        const real avrgme = S1 / w_new;
+        const real avrgm2 = S2 / w_new;
+        const real avrgm4 = S4 / w_new;
+
+        d.avrgmcum = (d.avrgmcum * d.cumutotw + avrgme * w_new) / total_weight;
+        d.avrgm2cum = (d.avrgm2cum * d.cumutotw + avrgm2 * w_new) / total_weight;
+        d.avrgm4cum = (d.avrgm4cum * d.cumutotw + avrgm4 * w_new) / total_weight;
+
+        const real eps = (sizeof(real) == sizeof(double)) ? real(1e-15) : real(1e-7);
+        const real m2 = fabs(d.avrgm2cum) < eps ? eps : d.avrgm2cum;
+
+        d.binderc = real(1) - d.avrgm4cum / (real(3) * m2 * m2);
+
+        if (temp > real(0))
+            d.pmsusc = (d.avrgm2cum - d.avrgmcum * d.avrgmcum) * mub * mub * groupCount / (k_bolt * k_bolt) / temp;
+        else
+            d.pmsusc = (d.avrgm2cum - d.avrgmcum * d.avrgmcum) * mub * mub * groupCount / k_bolt;
+
+        d.cumuw += w_new;
+        d.cumutotw = total_weight;
+        d.Navrgcum += ensembles;
+    }
+}

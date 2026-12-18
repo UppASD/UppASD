@@ -198,6 +198,12 @@ __global__ void projectedChemicalAverageMagnetizationPartial(const GpuTensor<rea
 __global__ void projectedChemicalAverageMagnetizationFinalize(const GpuTensor<AvgMProjChPart, 2> blockParts, uint nBlocks, uint nGroups,
                                     uint ensembles, GpuTensor<AverageMagnetizationProjChData, 2> output, uint bufferIndex);
 
+__global__ void projectedBinderCumulantPartial(const GpuTensor<real, 3> projectedSums, const GpuVector<int> groupCounts,
+                                    uint nGroups, uint ensembles, GpuTensor<BinderPart, 2> blockParts);
+
+__global__ void projectedBinderCumulantFinalize(const GpuTensor<BinderPart, 2> blockParts, uint nBlocks, const GpuVector<int> groupCounts,
+                                    uint nGroups, uint ensembles, real temp, real mub, real k_bolt, GpuVector<BinderCumulantData> cumulativeData);
+
 
 // ----------------------------- small helpers (host) -----------------------------
     template<class T>
