@@ -13,7 +13,9 @@ Two cache options control the build:
 `UPPASD_GPU_BACKEND`. `UPPASD_PRECISION=MIXED` is rejected at configure time — the mode is
 specified against typedefs that do not exist yet.
 
-GPU builds require **CMake >= 3.24**. CPU-only builds work with the project minimum (3.13).
+GPU builds require **CMake >= 3.24** (CUDA's `native` architecture; HIP additionally needs 3.21 for native
+language support, enforced at configure time). CPU-only builds work with the project minimum (3.13).
+For BLAS/LAPACK, FFTW and compiler selection see [BUILDING.md](BUILDING.md).
 
 ## Build types
 
@@ -54,8 +56,10 @@ cmake --preset cuda -DCMAKE_CUDA_ARCHITECTURES=80      # or "80;90" for a fat bi
 ## NVIDIA HPC with modules
 
 Load a CUDA toolkit and a Fortran compiler, then use the same preset. If the site provides
-MKL and you want it, add `-DUSE_MKL=ON`; BLAS/LAPACK selection is otherwise left to CMake's
-own search (see `BLA_VENDOR`).
+MKL and you want it, add `-DUSE_MKL=ON`. Otherwise an OpenBLAS module that exports
+`OPENBLAS_ROOT` (or similar) is picked up automatically and `-DBLA_VENDOR=...` selects another
+provider; see [BUILDING.md](BUILDING.md) for the discovery rules, compiler selection and
+troubleshooting. Host BLAS/LAPACK is independent of the CUDA/HIP backend.
 
 ```sh
 module load cuda fortran-compiler        # site-specific names
