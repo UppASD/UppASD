@@ -8,6 +8,11 @@ proj_sqw   two-sublattice bcc, do_sc Y and do_sc_proj Y, sc_nstep spanning
            per-q S(q), S(q,w), their projections and all powder files.
 many_q     qpoints R with more than 65535 q-vectors, exercising the q-batched
            kernel launches (grid y/z limit). Compares S(q) and powder S(|Q|,w).
+features   sc_qhalf, sc_filter (anti-aliasing), sc_print_emax (restricted DFT),
+           sc_powder_nmax (shell subsampling) and sc_static_total, with projections.
+ensembles  two ensembles with sc_ensemble I (per-ensemble series) and
+           sc_transform F (host FFT of the streamed S(q,t)).
+metatype3  user-defined projection groups (metatype 3, metatypefile).
 
 The CPU reference can be exercised on its own with --cpu-only (no GPU needed),
 which checks that the reference runs and produces every compared file.
@@ -48,6 +53,32 @@ CASES = {
         "files": ["sq.*.out", "sq_powder.*.out", "sqw_powder.*.out"],
         "min_nq": 65536,
     },
+    "features": {
+        "atoms": 54,
+        "overrides": {"ncell": "3 3 3", "Nstep": "400", "sc_step": "4", "sc_nstep": "90",
+                      "do_sc": "Y", "sc_sep": "10", "do_sc_proj": "Y", "qpoints": "R",
+                      "sc_qmax": "3.0", "sc_qhalf": "Y", "sc_filter": "3", "sc_print_emax": "800",
+                      "sc_powder_nmax": "40", "sc_static_total": "Y", "do_sc_powder": "Y"},
+        "files": ["sq.*.out", "sqw.*.out", "sq_powder.*.out", "sqw_powder.*.out",
+                  "sqw_proj_powder.*.out", "sq_total.*.out", "sq_total_powder.*.out"],
+    },
+    "ensembles": {
+        "atoms": 54,
+        "restart": False,   # two ensembles start from the (tilted) momfile
+        "overrides": {"ncell": "3 3 3", "Nstep": "200", "sc_step": "2", "sc_nstep": "100",
+                      "Mensemble": "2", "Initmag": "3", "do_sc": "Q", "do_sc_proj": "Q",
+                      "qpoints": "C", "sc_ensemble": "I", "sc_transform": "F", "do_sc_powder": "Y"},
+        "file_overrides": {"momfile": "1 1 2.2 0.3 0.1 0.95\n2 1 1.5 -0.2 0.25 0.9\n"},
+        "files": ["sqw.*.out", "sqw_proj.*.out", "sqw_powder.*.out", "sqw_proj_powder.*.out"],
+    },
+    "metatype3": {
+        "atoms": 54,
+        "overrides": {"ncell": "3 3 3", "Nstep": "200", "sc_step": "2", "sc_nstep": "100",
+                      "do_sc": "Y", "sc_sep": "10", "do_sc_proj": "Y", "qpoints": "C",
+                      "metatype": "3", "metatypefile": "./metatypefile", "do_sc_powder": "Y"},
+        "file_overrides": {"metatypefile": "# isite imeta (sites swapped)\n1 2\n2 1\n"},
+        "files": ["sq_proj.*.out", "sqw_proj.*.out", "sqw_proj_powder.*.out"],
+    },
 }
 
 
@@ -69,11 +100,13 @@ def prepare(name: str, spec: dict, gpu: bool, destination: Path) -> None:
     case = {
         "name": name, "fixture": "tests/sqw_powder",
         "steps": int(spec["overrides"]["Nstep"]),
-        "restart_moments": MOMENTS, "restart_repeat": repeat,
+        "file_overrides": spec.get("file_overrides", {}),
         "overrides": {"damping": "0.0", "timestep": "1.0e-16", "plotenergy": "0",
                       "do_avrg": "N", **spec["overrides"]},
         "gpu_overrides": {"do_gpu_correlations": "Y", "do_gpu_measurements": "N"},
     }
+    if spec.get("restart", True):
+        case.update({"restart_moments": MOMENTS, "restart_repeat": repeat})
     runner.prepare_run(case, {}, gpu, destination)
 
 

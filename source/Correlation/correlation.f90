@@ -17,6 +17,7 @@ module Correlation
    use Profiling
    use Correlation_print
    use Correlation_core
+   use Correlation_filter
    use Qvectors
    use Omegas
    !use BiMagnonCorr
@@ -69,6 +70,7 @@ module Correlation
    public :: correlation_wrapper,  set_correlation_average
    public :: do_sc, do_uc, do_sr, do_ur, do_vc, do_vr, do_uvc, do_suc, do_slc, do_lc, do_lr
    public :: sc, uc, vc, lc!, uvc, suc
+   public :: filter_setup, filter_correct, transform_from_kt, set_needed_frequencies
 
 contains
 
@@ -121,8 +123,11 @@ contains
       !else if(do_cc=='Q') then
       if(do_cc=='Q'.or.do_cc=='T'.or.do_cc=='Y') then
 
+         ! With sc_filter, every step feeds the pending filtered samples
+         if (cc%sc_filter>0 .and. flag<2) call filter_accumulate(cc, Natom, Mensemble, idata, mstep, delta_t)
+
          ! S(k,w)
-         if(flag<2.and.mod(mstep,cc%sc_step)==0.and.cc%sc_tidx<cc%sc_max_nstep) then
+         if(flag<2.and.mod(mstep,cc%sc_step)==0.and.cc%sc_tidx<cc%sc_max_nstep.and.filter_ready(cc,mstep)) then
 
             if(cc%gkt_flag==0) call allocate_deltatcorr(.true.,cc)
 
@@ -130,7 +135,12 @@ contains
             cc%deltat_corr(cc%sc_tidx) = delta_t ! Save current time step
             cc%scstep_arr(cc%sc_tidx) = cc%sc_step  ! Save current sampling period
 
-            call calc_gkt(Natom, Mensemble,NT,atype,Nchmax,achtype, cc, coord, idata, gkt_flag)
+            if (cc%sc_filter>0) then
+               call calc_gkt(Natom, Mensemble,NT,atype,Nchmax,achtype, cc, coord, &
+                  cc%filt_acc(:,:,:,filter_slot(cc,mstep)), gkt_flag)
+            else
+               call calc_gkt(Natom, Mensemble,NT,atype,Nchmax,achtype, cc, coord, idata, gkt_flag)
+            end if
 
          else if (flag==2) then
 
@@ -246,6 +256,15 @@ contains
       cc%do_proj = 'N'
       cc%do_projch = 'N'
       cc%sc_powder = 'N'
+      cc%sc_filter = 0
+      cc%sc_ensemble = 'C'
+      cc%sc_transform = 'D'
+      cc%nwc = 0
+      cc%nser = 1
+      cc%sc_static_total = 'N'
+      cc%sc_filter_correct = 'Y'
+      cc%filt_t0 = huge(1)
+      cc%filt_dt = 0.0_dblprec
       cc%sc_powder_dq = -1.0_dblprec
       cc%sc_local_axis_mix = 0.0_dblprec
       cc%do_connected = 'N'
@@ -563,6 +582,25 @@ end subroutine read_parameters_correlation
             ! Width of the |Q| bins (1/Angstrom if alat is given, otherwise 2pi/alat)
          case('sc_powder_dq')
             read(ifile,*,iostat=i_err) sc%sc_powder_dq
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Order of the anti-aliasing filter applied before sampling S(q,t)
+         case('sc_filter')
+            read(ifile,*,iostat=i_err) sc%sc_filter
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+         case('sc_filter_correct')
+            read(ifile,*,iostat=i_err) sc%sc_filter_correct
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Ensemble averaging of S(q,w): C (coherent amplitude sum) or I (per-ensemble intensities)
+         case('sc_ensemble')
+            read(ifile,*,iostat=i_err) sc%sc_ensemble
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+            ! Also write the total equal-time S(q) = <|m(q)|^2>
+            ! S(q,t)->S(q,w) transform: D (direct sum) or F (FFT)
+         case('sc_transform')
+            read(ifile,*,iostat=i_err) sc%sc_transform
+            if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+         case('sc_static_total')
+            read(ifile,*,iostat=i_err) sc%sc_static_total
             if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
          end select

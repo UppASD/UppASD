@@ -376,6 +376,8 @@ contains
             end if
 
             if(do_sc=='Q'.or.do_sc=='Y')  then
+               call transform_from_kt(sc)
+               call filter_correct(sc)
                call print_gkw(NT_meta, Nchmax, sc, sc, simid, sc%label)
             end if
 
@@ -670,6 +672,7 @@ contains
       implicit none
 
       integer :: i, i_stat,mconf
+      real(dblprec) :: qdqbin  !< |Q| bin width for qpoints R subsampling
 
       ! Read inpsd.dat input file
       write(*,'(1x,a)',advance='no') 'Read input file'
@@ -1100,7 +1103,16 @@ contains
             call setup_qcoord(N1, N2, N3, C1, C2, C3)
          else if (qpoints == 'R') then
             write (*,'(1x,a)') "Set up commensurate q-vectors in a |Q| sphere"
-            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3)
+            if (sc%sc_powder_dq > 0.0_dblprec) then
+               qdqbin = sc%sc_powder_dq
+            else if (q_dq_auto > 0.0_dblprec) then
+               qdqbin = q_dq_auto
+            else
+               qdqbin = 0.02_dblprec
+            end if
+            call setup_qcoord_sphere(N1, N2, N3, C1, C2, C3, qdqbin)
+            if (sc_qhalf=='Y') write(*,'(1x,a)') &
+               'NOTE: sc_qhalf Y: per-q outputs, S(r) and swdos cover only the listed half of the +-q pairs.'
          else if(qpoints == 'F' .or. qpoints == 'D' .or. qpoints=='I' .or. qpoints=='B' .or. qpoints == 'G') then
             write (*,'(1x,a)') "Read q-vectors"
             call read_q(C1, C2, C3)
@@ -1115,6 +1127,10 @@ contains
          if(do_sc=='Q'.or.do_sc=='Y') then
             write (*,'(1x,a)') "Set up spin-correlation frequencies"
             call set_w(delta_t,sc)
+            call filter_setup(sc,delta_t)
+            ! Independent series per q: one per ensemble for incoherent averaging
+            if (sc%sc_ensemble=='I') sc%nser = Mensemble
+            call set_needed_frequencies(sc)
          end if
          if(do_uc=='Q'.or.do_uc=='Y') then
             write (*,'(1x,a)') "Set up lattice correlation frequencies"
@@ -1219,6 +1235,7 @@ contains
 
       write (*,'(1x,a)') "Initialize metatype "
       call find_metatype_coordination(Natom,atype,ham,metatype)
+      if (metatype==3) call read_metatype_file(Natom,NA,anumb,metatypefile)
       call find_metanumb(Natom,NA,N1,N2,N3,Bas,C1,C2,C3,BC1,BC2,BC3,&
       coord,atype,anumb,do_ralloy,metanumb)
 

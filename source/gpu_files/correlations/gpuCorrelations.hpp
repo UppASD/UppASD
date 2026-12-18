@@ -9,6 +9,8 @@
 #include "gpu_wrappers.h"
 #include "correlation.hpp"
 #include "correlation_types.h"
+#include <array>
+#include <vector>
 
 
 //#include <complex>
@@ -48,6 +50,24 @@ private:
     unsigned int  t_cur_proj;
     unsigned int  t_cur_projch;
 
+    // Independent dynamic series per q: 1, or one per ensemble (sc_ensemble I)
+    unsigned int nser;
+    // sc_transform F: S(q,w) is computed on the host by FFT from the streamed S(q,t),
+    // so the device chunk DFT and the (…,nw) spectrum are not needed
+    bool host_transform;
+    // Total equal-time S(q) = <|m_l(q)|^2> (sc_static_total)
+    bool static_total;
+    GpuTensor<gpu_complex, 2> q_ens;   // (3,nq) amplitude of one ensemble
+    GpuTensor<real, 2> stot;           // (9,nq) sum of Re m_a conjg(m_b)
+
+    // Anti-aliasing filter for dynamic sampling (sc_filter, see correlation_filter.f90)
+    unsigned int filterK;                         // filter order, 0 = instantaneous samples
+    std::size_t filterLh;                         // window length K*(sc_step-1)+1
+    std::vector<real> filt_h;                     // window weights
+    std::array<GpuTensor<real, 3>, 4> filt_acc;   // pending filtered samples (3,N,M)
+    std::size_t filt_t0;                          // first step seen
+    bool filt_started;
+
     unsigned int maxThreads;
     unsigned int maxBlocks;
     unsigned int numThreads;
@@ -63,6 +83,8 @@ private:
     GpuTensor<real, 2> q;
     GpuTensor<real, 2> coord;
     GpuTensor<real, 1> w;
+    GpuTensor<int, 1> widx;   // frequencies computed by the chunk DFT (0-based)
+    unsigned int nwc;         // their number
     Tensor<real, 1> dt_cpu;
     Tensor<real, 1> sc_step_arr_cpu;  // Host buffer for sc_step array bookkeeping
 
@@ -98,8 +120,18 @@ private:
     void measure_SC(std::size_t mstep);
     void measure_SC_proj(std::size_t mstep, SC_proj& scp, const blocksQWproj& blQp, char sc_type, unsigned int& t_cur_local);
     // Kernel launches, batched over q to respect the y/z grid limit
-    void launchSqSum();
-    void launchSqProj(SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot, unsigned int flag);
+    // ens < 0: all ensembles summed; otherwise ensemble ens only
+    void launchSqSum(const GpuTensor<real, 3>& spin, int ens = -1);
+    void launchSqProj(const GpuTensor<real, 3>& spin, SC_proj& scp, const blocksQWproj& blQp, int kind, unsigned int slot,
+                      unsigned int flag, int ens = -1);
+    void sampleDynamic(const GpuTensor<real, 3>& spin, unsigned int slot);
+    void sampleStaticTotal();
+    void advanceChunk();
+
+    // Anti-aliasing filter
+    void filterStep(std::size_t mstep);
+    bool filterReady(std::size_t mstep) const;
+    const GpuTensor<real, 3>& dynamicInput(std::size_t mstep) const;
 
     void flush_SC(std::size_t mstep, hostCorrelations& cpuCorrelations);
     void flush_SC_proj(char p, hostCorrelations& cpuCorrelations, SC_proj& scp, char sc_type, unsigned int t_cur_local);

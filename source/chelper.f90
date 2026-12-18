@@ -68,6 +68,15 @@ module Chelper
          integer(c_int), intent(inout) :: do_ralloy
       end subroutine FortranData_setFlags
 
+      subroutine FortranData_setCorrOptions(sc_filter, nser, sc_static_total, sc_transform, nwc, w_idx, m_k_tot) &
+            bind(C, name="fortrandata_setcorroptions_")
+         import :: c_int, c_char, c_double
+         integer(c_int), intent(inout) :: sc_filter, nser, nwc
+         integer(c_int), intent(inout) :: w_idx(*)
+         character(c_char), intent(inout) :: sc_static_total, sc_transform
+         real(c_double), intent(inout) :: m_k_tot(*)
+      end subroutine FortranData_setCorrOptions
+
       subroutine FortranData_setConstants(stt, SDEalgh, rstep, nstep, Natom, Mensemble, max_no_neigh, &
             delta_t, gamma, k_bolt, mub, mplambda1, binderc, mavg, mompar, initexc, max_no_dmneigh, nHam, &
             Temp, ipmcnphase, mcnstep, ipnphase, avrg_step, avrg_buff, cumu_step, cumu_buff, ene_step, ene_buff, &
@@ -676,22 +685,22 @@ contains
          if (do_sc=='Y' .or. do_sc=='Q') then
             ! Initializing Fortran-side correlation arrays. Here for dynamic correlation function
             cc%gkt_flag=2
-            allocate(cc%m_kt(3,nq,cc%sc_max_nstep))
+            allocate(cc%m_kt(3*cc%nser,nq,cc%sc_max_nstep))
             cc%m_kt=0.0_dblprec
             call allocate_deltatcorr(.true.,cc)
-            allocate(cc%m_kw(3,nq,cc%nw))
+            allocate(cc%m_kw(3*cc%nser,nq,cc%nw))
             cc%m_kw=0.0_dblprec
             if(cc%do_proj=='Q'.or.cc%do_proj=='T'.or.cc%do_proj=='Y') then
-               allocate(cc%m_kt_proj(3,NT_meta,nq,cc%sc_max_nstep))
+               allocate(cc%m_kt_proj(3*cc%nser,NT_meta,nq,cc%sc_max_nstep))
                cc%m_kt_proj=0.0_dblprec
-               allocate(cc%m_kw_proj(3,NT_meta,nq,cc%nw))
+               allocate(cc%m_kw_proj(3*cc%nser,NT_meta,nq,cc%nw))
                cc%m_kw_proj=0.0_dblprec
             end if
 
             if(cc%do_projch=='Q'.or.cc%do_projch=='T'.or.cc%do_projch=='Y') then
-               allocate(cc%m_kt_projch(3,Nchmax,nq,cc%sc_max_nstep))
+               allocate(cc%m_kt_projch(3*cc%nser,Nchmax,nq,cc%sc_max_nstep))
                cc%m_kt_projch=0.0_dblprec
-               allocate(cc%m_kw_projch(3,Nchmax,nq,cc%nw))
+               allocate(cc%m_kw_projch(3*cc%nser,Nchmax,nq,cc%nw))
                cc%m_kw_projch=0.0_dblprec
             end if
 
@@ -709,6 +718,23 @@ contains
            do_avrg, do_proj_avrg, do_projch_avrg, do_cumu, do_cumu_proj, plotenergy, do_autocorr, do_tottraj, ntraj, &
            do_gpu_measurements, skyno, do_sc, do_gpu_correlations, do_gpu_timings, real_time_measure, &
            cc%do_proj, cc%do_projch, do_ralloy)
+      ! Total equal-time S(q) sums, filled by the GPU (a placeholder otherwise)
+      if (.not.allocated(cc%m_k_tot)) then
+         if (cc%sc_static_total=='Y' .and. (do_sc=='C'.or.do_sc=='Y')) then
+            allocate(cc%m_k_tot(3,3,nq))
+         else
+            allocate(cc%m_k_tot(1,1,1))
+         end if
+         cc%m_k_tot=0.0_dblprec
+      end if
+      ! All frequencies unless set_needed_frequencies restricted them
+      if (.not.allocated(cc%w_idx)) then
+         cc%nwc = 0
+         allocate(cc%w_idx(1))
+         cc%w_idx = 0
+      end if
+      call FortranData_setCorrOptions(cc%sc_filter, cc%nser, cc%sc_static_total, cc%sc_transform, &
+         cc%nwc, cc%w_idx, cc%m_k_tot)
 
       call FortranData_setConstants(stt,SDEalgh,rstep,nstep,Natom,Mensemble, &
          ham%max_no_neigh,delta_t,gama,k_bolt,mub,mplambda1,binderc,mavg,mompar, &

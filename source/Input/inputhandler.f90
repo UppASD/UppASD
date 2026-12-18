@@ -1746,6 +1746,12 @@ contains
                read(ifile,*,iostat=i_err) metanumb
                if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
+               ! Basis site -> metatype map, used with metatype 3
+            case('metatypefile')
+               read(ifile,'(a)',iostat=i_err) cache
+               if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+               metatypefile=adjustl(trim(cache))
+
             !------------------------------------------------------------------------
             ! END OF METATYPE VARIABLES
             !------------------------------------------------------------------------

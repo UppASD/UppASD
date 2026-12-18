@@ -1,0 +1,363 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{fancyvrb}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\kw}[1]{\texttt{#1}}
+\newcommand{\q}{\mathbf{q}}
+\newcommand{\Q}{\mathbf{Q}}
+\newcommand{\m}{\mathbf{m}}
+
+\title{Neutron-scattering observables in UppASD:\\
+dynamic structure factors, powder averages and quasi-elastic sampling}
+\author{UppASD development notes (branch \texttt{feature/sqw-powder-2})}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This note summarises what UppASD computes for comparison with neutron
+scattering, written for both atomistic spin dynamics (ASD) practitioners and
+neutron experimentalists. It covers the dynamic and static magnetic structure
+factors, the neutron polarisation factor, sublattice and user-defined partial
+structure factors, powder ($|\Q|$-shell) averaging, and the sampling choices
+that control energy resolution, energy range and statistics, including an
+anti-aliasing filter aimed at quasi-elastic (QENS) studies. All features run in
+the CPU code and on the GPU path (\kw{do\_gpu\_correlations Y}).
+\end{abstract}
+
+%=============================================================================
+\section{What is computed}
+
+ASD integrates the classical equations of motion of the atomic moments
+$\m_i(t)$ (in $\mu_B$) at positions $\mathbf r_i$. The basic quantity is the
+spatial Fourier amplitude, normalised per atom,
+\begin{equation}
+  \m(\q,t) = \frac{1}{N}\sum_{i=1}^{N} e^{2\pi i\,\q\cdot\mathbf r_i}\,\m_i(t),
+  \qquad \Q = \frac{2\pi}{a}\,\q ,
+\end{equation}
+where $\q$ is given in units of $1/a$ and $a$ is the lattice constant
+(\kw{alat}); with \kw{alat} set, all $|\Q|$ values in the output are in
+\AA$^{-1}$. The amplitude is sampled every \kw{sc\_step} time steps
+$\Delta t$, giving a series of \kw{sc\_nstep} (plus optional averaging)
+samples, which is multiplied by a window function and Fourier transformed in
+time. The dynamic structure factor tensor is the (windowed) periodogram
+\begin{equation}
+  S^{\alpha\beta}(\q,\omega) \propto
+  \Big\langle m^\alpha(\q,\omega)\, \overline{m^\beta(\q,\omega)} \Big\rangle ,
+  \qquad E=\hbar\omega ,
+\end{equation}
+averaged over independent ensembles (Sec.~\ref{sec:stat}). The static
+counterparts are discussed in Sec.~\ref{sec:static}.
+
+\paragraph{Relation to the measured cross-section.}
+For unpolarised neutrons the magnetic cross-section is
+\begin{equation}
+  \frac{d^2\sigma}{d\Omega\,dE} \propto
+  \frac{k_f}{k_i}\, F(Q)^2\, e^{-2W(Q)}\, S_\perp(\Q,\omega),
+  \qquad
+  S_\perp(\Q,\omega)=\sum_{\alpha\beta}\big(\delta_{\alpha\beta}-\hat Q_\alpha\hat Q_\beta\big)
+  \,\mathrm{Re}\,S^{\alpha\beta}(\Q,\omega).
+\end{equation}
+UppASD outputs the components $S^{xx}, S^{yy}, S^{zz}$, the trace, and
+$S_\perp$ built from the full tensor (including off-diagonal terms) for every
+$\q$ before any averaging. It does \emph{not} apply the magnetic form factor
+$F(Q)$, the Debye--Waller factor, $k_f/k_i$, instrumental resolution or
+kinematic limits; these belong to a specific sample and instrument and are
+applied in post-processing (Sec.~\ref{sec:post}).
+
+\paragraph{Classical statistics.}
+The spectra are classical. Before comparing with data at temperatures where
+$\hbar\omega \gtrsim k_BT$, a correction such as
+$S_\mathrm{q}(\omega)\approx \frac{\beta\hbar\omega}{1-e^{-\beta\hbar\omega}}\,S_\mathrm{cl}(\omega)$
+(detailed balance) is commonly applied. For quasi-elastic scattering at
+$\hbar\omega\ll k_BT$ this factor is close to one.
+
+\paragraph{Units.}
+Static structure factors are in $\mu_B^2$ with the per-atom normalisation
+above: a uniformly ordered system gives $\mathrm{Tr}\,S(\q=0)=|\m|^2$, while
+uncorrelated (paramagnetic) moments give
+$\langle|\m(\q)|^2\rangle\sim|\m_i|^2/N$, i.e.\ multiply by $N$ for an intensity
+per atom. Dynamic spectra are in consistent relative units: they can be
+compared between $\Q$, $E$, partial structure factors and runs with the same
+sampling settings.
+
+%=============================================================================
+\section{\texorpdfstring{Momentum transfer: $\Q$-meshes}{Momentum transfer: Q-meshes}}
+
+\paragraph{Commensurate meshes.}
+A periodic simulation cell of $N_1\times N_2\times N_3$ unit cells supports only
+wave vectors $\q=\sum_i (n_i/N_i)\,\mathbf b_i$ with integer $n_i$. The
+$|\Q|$ resolution is therefore set by the supercell,
+$\Delta Q\approx \min_i |\mathbf b_i|/N_i$ (in \AA$^{-1}$, $2\pi/(N_i a_i)$ for
+an orthogonal cell). \kw{qpoints R} generates \emph{all} commensurate
+$\q$ in a shell $\kw{sc\_qmin}\le|\Q|\le\kw{sc\_qmax}$, across as many Brillouin
+zones as needed. Other modes (paths, files, full first zone) remain available.
+
+\paragraph{Exact $\pm\q$ halving (\kw{sc\_qhalf Y}).}
+Since the moments are real, $\m(-\q,t)=\overline{\m(\q,t)}$, hence
+$\mathrm{Re}\,S(-\q,\omega)=\mathrm{Re}\,S(\q,-\omega)$, and $-\omega$ is
+already contained in the uniform frequency mesh. Only one $\q$ of each $\pm\q$
+pair is computed; this is exact (no symmetry assumption, valid with DM
+interactions or fields) and halves all $\q$-dependent cost and memory.
+Non-reciprocal magnons, $\hbar\omega(\q)\neq\hbar\omega(-\q)$, are no
+contradiction: they mean $S(\q,\omega)\neq S(\q,-\omega)$, and the $-\q$
+branch is carried by the negative frequencies of $\m(\q,t)$, which enter the
+powder average. (For a DM chain with
+$\hbar\omega(\pm0.1)=56/11$~meV the halved and full meshes give identical
+powder spectra.) The per-$\q$ files list only $\omega\ge0$, so with
+\kw{sc\_qhalf Y} they show only the kept half; use \kw{sc\_qhalf N} to inspect
+$\pm\q$ dispersions directly.
+
+\paragraph{Shell subsampling (\kw{sc\_powder\_nmax}).}
+The number of commensurate points in a shell grows as $4\pi Q^2\Delta Q$. Large
+shells can be capped to a uniform random subset (reproducible via
+\kw{sc\_qseed}), which is unbiased for the shell average. Low-$|\Q|$ shells, where
+the points are few, are kept complete. Using a different seed for each
+independent run lets the runs together cover the full shells.
+
+%=============================================================================
+\section{Powder averaging}
+
+With \kw{do\_sc\_powder Y} (or \kw{O} to skip the large per-$\q$ files) the
+intensities are averaged over $|\Q|$ shells of width \kw{sc\_powder\_dq}
+(default: the mesh resolution). The average is \emph{incoherent}: for each
+$\q$ the tensor $S^{\alpha\beta}(\q,\omega)$ and $S_\perp$ (with that $\q$'s own
+$\hat\Q$) are formed first and only then averaged,
+\begin{equation}
+  S_\perp(|\Q|,\omega)=\frac{1}{n_\mathrm{bin}}\sum_{\q\in\mathrm{bin}} S_\perp(\q,\omega).
+\end{equation}
+Averaging amplitudes instead would let different $\q$ interfere. At $\Q=0$,
+where $\hat\Q$ is undefined, the orientational average
+$\tfrac23\mathrm{Tr}\,S$ is used. The output columns are
+$|\Q|$, $E$ (meV), the number of $\q$ in the bin, $S^{xx}$, $S^{yy}$, $S^{zz}$,
+$\mathrm{Tr}\,S$ and $S_\perp$, ready for direct comparison with
+$S(|\Q|,E)$ maps reduced from time-of-flight data.
+
+%=============================================================================
+\section{Partial structure factors}
+
+With \kw{do\_sc\_proj} the moments are split into groups $A,B,\dots$ and
+$S_{AB}(\q,\omega)=\langle \mathrm{Re}\,\m_A\cdot\overline{\m_B}\rangle$ is written
+per pair, both per $\q$ and as powder averages. The groups are, in order of
+generality:
+\begin{itemize}
+\item the atom types of the structure file (\kw{metatype 0}, default);
+\item types split by coordination number, e.g.\ surface versus bulk
+  (\kw{metatype 1}/\kw{2});
+\item user-defined groups of basis sites read from a file
+  (\kw{metatype 3}, \kw{metatypefile}, one \texttt{isite imeta} line per site).
+  This changes only the analysis, not the Hamiltonian.
+\end{itemize}
+Within a group the moments add coherently (the scattering from that
+sublattice); the normalisation is by the total number of atoms, so
+$\sum_{AB}S_{AB}=S$ exactly. Partial structure factors are also what is needed
+to apply \emph{different} magnetic form factors per species,
+\begin{equation}
+  I\propto\sum_{AB}F_A(Q)\,F_B(Q)\,S_{\perp,AB}(\Q,\omega).
+\end{equation}
+Chemical (random-alloy) projections are available with \kw{do\_sc\_projch}.
+
+%=============================================================================
+\section{Energy axis: resolution, range and aliasing}
+\label{sec:energy}
+
+With $h=4.1357\times10^{-12}$~meV\,s, the sampling defines
+\begin{equation}
+  E_\mathrm{Nyquist}=\frac{h}{2\,\kw{sc\_step}\,\Delta t},\qquad
+  \Delta E=\frac{h}{\kw{sc\_nstep}\cdot\kw{sc\_step}\,\Delta t},\qquad
+  \kw{sc\_nstep}=\frac{2E_\mathrm{Nyquist}}{\Delta E}.
+\end{equation}
+The energy resolution is set by the total sampled time; the window
+(\kw{sc\_window\_fun}: box, Hann, Hamming, Blackman--Harris, Nuttall) trades
+peak width against spectral leakage. With the default Hann window the
+effective FWHM is about $1.4$--$1.5\,\Delta E$.
+
+\paragraph{Aliasing.}
+Instantaneous snapshots fold every precession frequency above
+$E_\mathrm{Nyquist}$ back into the sampled range. Without filtering,
+$E_\mathrm{Nyquist}$ must therefore exceed the top of the whole magnon band,
+even when only a few meV are of interest. For QENS this makes \kw{sc\_nstep}
+very large.
+
+\paragraph{Anti-aliasing filter (\kw{sc\_filter K}).}
+Each sample is instead the moment configuration averaged over the preceding
+$K(\kw{sc\_step}-1)+1$ time steps with box$^K$ weights. The averaging is done
+on the real-space moments at negligible cost. Its response
+\begin{equation}
+  |H(\omega)|^2=\left[\frac{\sin(\omega R\Delta t/2)}{R\sin(\omega\Delta t/2)}\right]^{2K},
+  \qquad R=\kw{sc\_step},
+\end{equation}
+vanishes at multiples of the sampling frequency, exactly where the frequencies
+that would alias onto low energies lie. The smooth passband droop is divided
+out of the spectra, and the run log reports the droop and the worst alias
+leakage over the written range. As a rule of thumb, $K=3$ and
+$E_\mathrm{Nyquist}\approx2.5\times$ the highest energy of interest. Static
+structure factors always use the unfiltered moments.
+
+\paragraph{Output range and transform.}
+\kw{sc\_print\_emax} limits the written energy range; with the direct
+transform only the needed frequencies are then computed. \kw{sc\_transform F}
+replaces the direct $O(N_t\,n_\omega)$ transform by an FFT
+($O(n_\omega\log n_\omega)$, any length, no external library needed).
+
+%=============================================================================
+\section{Statistics}
+\label{sec:stat}
+
+A periodogram value $S(\q,\omega)$ fluctuates by about 100\% of its mean and a
+longer run gives finer resolution, not less noise. Noise is reduced by
+averaging independent estimates: $\q$-points in a shell, ensembles and
+independent runs, roughly as $1/\sqrt{n}$. \kw{sc\_ensemble I} averages the
+intensities of the \kw{Mensemble} ensembles, so results are independent of
+the number of ensembles and the noise decreases with it. The default
+\kw{sc\_ensemble C} keeps the previous behaviour, where the ensemble amplitudes
+are summed before squaring. The lowest $|\Q|$ shells contain few points and
+usually limit the statistics; they improve only with longer runs, more
+ensembles or runs, or larger supercells.
+
+%=============================================================================
+\section{Static structure factors}
+\label{sec:static}
+
+Two different equal-time quantities are available:
+\begin{itemize}
+\item \texttt{sq}, \texttt{sq\_powder}: $|\langle\m(\q)\rangle|^2$, with the
+  amplitude averaged over samples and ensembles before squaring. This is the
+  elastic (Bragg) intensity of an ordered state and tends to zero in a
+  paramagnet.
+\item \texttt{sq\_total}, \texttt{sq\_total\_powder} (\kw{sc\_static\_total Y}):
+  $\langle|\m(\q)|^2\rangle$, the total equal-time structure factor including
+  diffuse scattering. This is the energy-integrated quantity probed by
+  diffraction without energy analysis.
+\end{itemize}
+The difference is the inelastic and quasi-elastic weight. With the
+anti-aliasing filter, $\int S(\q,\omega)\,d\omega$ no longer equals the total
+static $S(\q)$, because high-energy weight is removed by design.
+
+%=============================================================================
+\section{Practical recipe: QENS-type powder study}
+\label{sec:post}
+
+Example for $\Delta t=10^{-16}$~s, a magnon band up to $\sim250$~meV, a target
+resolution $\Delta E\approx0.05$~meV and output up to 30~meV:
+\begin{Verbatim}[fontsize=\small,frame=single]
+alat          6.191e-10
+do_sc         Q
+sc_filter     3          # E_Nyquist ~ 75 meV is then sufficient
+sc_step       276        # E_Nyquist = h/(2 sc_step dt) ~ 75 meV
+sc_nstep      3000       # Delta E ~ 0.05 meV
+sc_transform  F
+sc_print_emax 30.0
+Mensemble     4
+sc_ensemble   I
+qpoints       R
+sc_qmax       2.0
+sc_qhalf      Y
+sc_powder_dq  0.05
+sc_powder_nmax 800       # vary sc_qseed between independent runs
+do_sc_powder  O
+do_sc_proj    Q          # optional partials; metatype 3 for custom groups
+\end{Verbatim}
+Without the filter the same resolution needs
+$E_\mathrm{Nyquist}\ge$ band top, e.g.\ \kw{sc\_step 75},
+\kw{sc\_nstep 11000}. To study paramagnons up to $\sim$150~meV, raise
+$E_\mathrm{Nyquist}$ accordingly. On a production GPU run (20$^3$ hexagonal
+supercell, \kw{sc\_qmax 0.8}, one ensemble, no subsampling) switching from the
+unfiltered settings to filtered sampling, FFT, $\pm\q$ halving and powder-only
+output gave a $\sim4\times$ shorter total run time.
+
+\paragraph{Post-processing for comparison with data.}
+Starting from $S_\perp(|\Q|,E)$ (or the partials): apply the classical-to-quantum
+factor, multiply by $F(Q)^2$ (or $F_AF_B$ per partial), restrict to the
+kinematically accessible $(|\Q|,E)$ region of the instrument, include $k_f/k_i$
+if the data are not already corrected, and convolve with the energy (and
+$|\Q|$) resolution. Rebin to the experimental grid last.
+
+%=============================================================================
+\section{Implementation and validation}
+
+The time series are processed in streamed chunks on the GPU, so the device
+does not hold the full $S(\q,t)$. Wave vectors are launched in batches, which
+lifts the former limit of 65\,535 $\q$-points. Validation on the CPU code:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+Check & Result \\
+\midrule
+Default settings vs.\ previous code & byte-identical per-$\q$ and powder output \\
+Powder average vs.\ independent binning of per-$\q$ files, incl.\ $S_\perp$ & agreement to print precision \\
+$\pm\q$ halving vs.\ full mesh & identical \\
+Sum of partials vs.\ total & exact \\
+Filter, line above $E_\mathrm{Nyquist}$ & suppressed by $2.85\times10^{-3}$ (predicted $2.94\times10^{-3}$) \\
+Paramagnet, 0--50~meV, coarse vs.\ fine sampling & 4.7\% (unfiltered) $\to$ 0.4\% (filtered) \\
+4 identical ensembles, \kw{sc\_ensemble I} & equal to one ensemble \\
+Total static $S(\Q=0)$, uniform precession & $=|\m|^2$ exactly \\
+FFT vs.\ direct transform & $\le10^{-13}$ relative \\
+Shell subsampling & equals the mean of the kept $\q$; unbiased over seeds \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A CPU--GPU parity suite (\texttt{tests/gpu\_regression/test\_projected\_sqw\_parity.py})
+covers all options on the GPU path.
+
+\paragraph{Limitations.}
+Form factors, resolution and kinematic limits are not applied in the code.
+The FFT runs on the host. On the GPU path the resolution convolutions
+(\kw{do\_conv}), the moving local axis and time-only output (\kw{do\_sc T})
+are not available. The CPU Monte Carlo and spin--lattice drivers project on
+atom types only. Dynamic spectra are in relative units.
+
+%=============================================================================
+\appendix
+\section{Keyword summary}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+Keyword & Default & Purpose \\
+\midrule
+\kw{qpoints R}, \kw{sc\_qmax}, \kw{sc\_qmin} & -- & commensurate $\q$ in a $|\Q|$ shell (\AA$^{-1}$ with \kw{alat}) \\
+\kw{sc\_qhalf} & N & exact $\pm\q$ halving \\
+\kw{sc\_powder\_nmax}, \kw{sc\_qseed} & 0, 12345 & random cap per $|\Q|$ bin \\
+\kw{do\_sc\_powder} & N & Y: powder and per-$\q$ files; O: powder only \\
+\kw{sc\_powder\_dq} & mesh & $|\Q|$ bin width \\
+\kw{sc\_step}, \kw{sc\_nstep} & 1, 1 & sampling interval and length ($E_\mathrm{Nyquist}$, $\Delta E$) \\
+\kw{sc\_window\_fun} & 1 & window: 1 box, 2 Hann, 3 Hamming, 4 Blackman--Harris, 5 Nuttall \\
+\kw{sc\_filter}, \kw{sc\_filter\_correct} & 0, Y & anti-aliasing filter order, droop correction \\
+\kw{sc\_transform} & D & D direct, F FFT \\
+\kw{sc\_print\_emax} & off & upper energy written (meV) \\
+\kw{sc\_ensemble} & C & I: incoherent ensemble average \\
+\kw{sc\_static\_total} & N & total equal-time $S(\q)$ \\
+\kw{do\_sc\_proj}, \kw{metatype}, \kw{metatypefile} & N, 0 & partial structure factors and grouping \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Output files}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+File & Content \\
+\midrule
+\texttt{sqw\_powder.<simid>.out} & powder $S(|\Q|,E)$: $|\Q|$, $E$, $n_\q$, $S^{xx}$, $S^{yy}$, $S^{zz}$, Tr, $S_\perp$ \\
+\texttt{sqw\_proj\_powder.i.j.<simid>.out} & powder partial $S_{ij}$ \\
+\texttt{sq\_powder}, \texttt{sq\_total\_powder} & static elastic / total powder $S(|\Q|)$ \\
+\texttt{sqw.<simid>.out}, \texttt{sqw\_proj.i.j.*} & per-$\q$ spectra (\kw{do\_sc\_powder Y}) \\
+\texttt{sq.<simid>.out}, \texttt{sq\_total.<simid>.out} & per-$\q$ static $S(\q)$ \\
+\texttt{qpoints.out}, \texttt{qshells.out} & $\q$-mesh; per-bin full/kept counts \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

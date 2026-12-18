@@ -101,7 +101,9 @@ struct SC{
     // sampled, and also streamed to the host m_kt buffer for the sqt output; the
     // device now holds only the (3,nq,chunk_len) chunk plus the (3,nq,nw) spectrum.
 
-    SC(char do_sc, std::size_t p_nw, std::size_t p_nq, std::size_t p_chunk_len, unsigned int numThreads, blocksQW blq){
+    // nser: independent series per q (1, or Mensemble for incoherent ensembles),
+    // stored as consecutive 3-component blocks of qt/qw
+    SC(char do_sc, std::size_t p_nw, std::size_t p_nq, std::size_t p_chunk_len, unsigned int numThreads, blocksQW blq, std::size_t nser){
 
         long int bl;
         long int nw = static_cast <long int> (p_nw);
@@ -122,12 +124,10 @@ struct SC{
 
 
         if ((do_sc == 'Q') || (do_sc == 'Y')) {
-            qt.Allocate(3, nq, chunk_len);
-            qw.Allocate(3, nq, nw);
-            bl = (3 * nq * chunk_len + numThreads - 1) / numThreads;
-            setZero<3> <<<bl, numThreads>>> (qt, 3 * nq * chunk_len);
-            bl = (3 * nq * nw + numThreads - 1) / numThreads;
-            setZero<3> <<<bl, numThreads>>> (qw, 3 * nq * nw);
+            qt.Allocate(static_cast<long int>(3 * nser), nq, chunk_len);
+            qw.Allocate(static_cast<long int>(3 * nser), nq, nw);
+            qt.zeros();
+            qw.zeros();
         }
     }
 
@@ -159,7 +159,7 @@ struct SC_proj{
     // the (3*blocks, nproj, nq, nw) w_block scratch are not stored on device:
     // each qt chunk is folded into qw (GPUSwChunkAccumFlat) and streamed to host.
 
-    SC_proj(char do_sc, std::size_t p_nw, std::size_t p_nq, std::size_t p_chunk_len, std::size_t p_nproj, Vector<int>aproj_cpu, std::size_t numThreads, blocksQWproj blq){
+    SC_proj(char do_sc, std::size_t p_nw, std::size_t p_nq, std::size_t p_chunk_len, std::size_t p_nproj, Vector<int>aproj_cpu, std::size_t numThreads, blocksQWproj blq, std::size_t nser){
 
         long int bl;
         long int nw = static_cast <long int> (p_nw);
@@ -183,8 +183,8 @@ struct SC_proj{
             setZero<3> <<<bl, numThreads >>> (q, 3 * nproj * nq);
         }
         if ((do_sc == 'Q') || (do_sc == 'Y')) {
-            qt.Allocate(3, nproj, nq, chunk_len);
-            qw.Allocate(3, nproj, nq, nw);
+            qt.Allocate(static_cast<long int>(3 * nser), nproj, nq, chunk_len);
+            qw.Allocate(static_cast<long int>(3 * nser), nproj, nq, nw);
             qt.zeros();
             qw.zeros();
         }

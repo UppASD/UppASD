@@ -14,7 +14,15 @@ state of projected S(q,ω) on the GPU path and the actions that remain.
 | `sc_qmin` | real | 0 | Inner radius of the shell (same units). |
 | `do_sc_powder` | `N`/`Y`/`O` | `N` | Bin S(q) and S(q,ω) in \|Q\| shells. `Y` writes the powder files in addition to the per-q files. `O` writes only the powder files and skips the large per-q `sqw*` files. |
 | `sc_powder_dq` | real | grid resolution | Width of the \|Q\| bins (Å⁻¹ or 2π/alat). The default, min_i \|b_i\|/N_i, is the natural spacing of the commensurate mesh. |
-| `sc_print_emax` | real (meV) | −1 (off) | Upper energy written to S(q,ω)-type files (per-q and powder). By default output runs up to the Nyquist frequency. Sampling and transforms are unchanged. |
+| `sc_print_emax` | real (meV) | −1 (off) | Upper energy written to S(q,ω)-type files (per-q and powder). By default output runs up to the Nyquist frequency. With the direct transform it also limits the frequencies that are computed (§6). |
+| `sc_qhalf` | `Y`/`N` | `N` | `qpoints R` only: keep one q of each ±q pair (exact, see §6). |
+| `sc_powder_nmax` | integer | 0 (off) | `qpoints R` only: keep at most this many q-vectors (full-sphere count) per \|Q\| bin, chosen at random. Writes `qshells.out`. |
+| `sc_qseed` | integer | 12345 | Seed of the local generator used by `sc_powder_nmax` (the simulation RNG is not touched). |
+| `sc_filter` | 0–4 | 0 (off) | Order K of the anti-aliasing filter applied before each dynamic sample (§6). |
+| `sc_filter_correct` | `Y`/`N` | `Y` | Divide the filter's passband droop out of S(q,ω). |
+| `sc_ensemble` | `C`/`I` | `C` | `C`: ensembles summed into one amplitude (previous behaviour). `I`: per-ensemble intensities averaged, so S is independent of `Mensemble` and ensembles reduce noise. |
+| `sc_static_total` | `Y`/`N` | `N` | Also write the total equal-time S(q) = ⟨\|m(q)\|²⟩ (`sq_total.*`, `sq_total_powder.*`). |
+| `sc_transform` | `D`/`F` | `D` | S(q,t)→S(q,ω): `D` direct sum, `F` FFT (built-in, any length). |
 
 `do_sc_powder` works with any `qpoints` mode, including q-vectors read from file.
 It acts in the shared output routines (`print_gk`, `print_gkw`), so it works
@@ -42,6 +50,8 @@ sc_print_emax 150.0
 | `sqw_proj_powder.<i>.<j>.<simid>.out` | Same, for the (i,j) site/metatype projection |
 | `sqw_projch_powder.<i>.<j>.<simid>.out` | Same, for the chemical projection |
 | `sq_powder.<simid>.out`, `sq_proj_powder.<i>.<j>.<simid>.out` | Static S(\|Q\|) |
+| `sq_total.<simid>.out`, `sq_total_powder.<simid>.out` | Total equal-time S(q) and its powder average (`sc_static_total Y`) |
+| `qshells.out` | Per \|Q\| bin: full and kept q count (`sc_powder_nmax`) |
 
 Columns (dynamic): `|Q|  E(meV)  n_q  S_xx  S_yy  S_zz  Tr(S)  S_perp`.
 The static files have the same columns without `E`. The header gives the |Q|
@@ -75,7 +85,7 @@ UppASD does not form a per-q time correlation C(q,t). It Fourier transforms
 the amplitudes m(q,t) → m(q,ω) and squares them (a windowed periodogram).
 The intensity only exists after the time transform, so "bin C⊥(q,t) before
 the time FFT" is not available. The binning is done on S⊥(q,ω), option B of
-the design note. The time-transform cost is addressed separately in §4.
+the design note. The time-transform cost is addressed separately in §6.
 
 ## 3. Relation to experiment and to other codes
 
@@ -101,7 +111,7 @@ the design note. The time-transform cost is addressed separately in §4.
 * **Static diffuse scattering** (Spinvert-type analyses) often uses the
   real-space Blech–Averbach / Debye form. It gives an exact orientational
   average from pair correlations and is not limited to commensurate Q. This is
-  a possible future alternative for `sq_powder` (see §4).
+  a possible future alternative for `sq_powder` (see §7).
 
 ## 4. Projected S(q,ω) on the GPU path: findings and status
 
@@ -166,32 +176,124 @@ ctest -R "gpu-(projected-sqw|static-sq)-parity" --output-on-failure
 across a chunk boundary, all powder files, and a 70 000 q-vector mesh, which
 exercises q-batching.
 
-## 5. Remaining actions (not in this branch)
+## 5. Static S(q): elastic versus total
 
-1. **Ensembles are summed coherently.** On both CPU and GPU, m(q,t) is summed
-   over the `Mensemble` ensembles before it is squared, so cross-ensemble
-   terms remain in S. For a powder average with many ensembles the
-   intensities should be added per ensemble, |m_l(q,ω)|². This needs either
-   per-ensemble accumulators (memory × M) or an ensemble-outer loop.
-2. **Time transform cost.** The DFT computes all nw = sc_nstep frequencies,
-   O(nt·nw) per q and component. Half of them, above Nyquist, are never
-   written, and with `sc_print_emax` usually more. Two options:
-   * Restrict the accumulation to the written frequencies. This is a cheap
-     win of 2× or more.
-   * Move to batched FFTs (cuFFT/hipFFT/FFTW). This requires the full series,
-     which conflicts with the chunked device scheme, unless it is done on the
-     host-streamed m_kt.
-3. **Host memory for large meshes.** The full m_kt (3·nq·sc_max_nstep) is
+`sq.<simid>.out` (and `sq_powder`) is |⟨m(q)⟩|²: the amplitude is averaged over
+samples and ensembles before squaring. This is the elastic (Bragg) part only;
+in a paramagnet it tends to zero and the diffuse scattering is not in it.
+`sc_static_total Y` adds the total equal-time structure factor
+⟨|m_l(q)|²⟩ (averaged over samples and ensembles l), which includes the
+diffuse part and is what a powder diffraction pattern integrates over energy.
+
+## 6. Cost and statistics options
+
+The options below are independent and can be combined; all work on CPU and on
+the GPU path (`do_gpu_correlations Y`).
+
+**`sc_qhalf Y` (±q halving).** Spins are real, so m(−q,t) = conj m(q,t) and,
+with a real window, Re S(−q,ω) = Re S(q,−ω). On the uniform frequency mesh −ω_j
+is stored at index nw+2−j, which is computed anyway. The mesh keeps q = 0 and
+one half-space; the powder average takes −q from the mirrored frequency. This
+is exact (no symmetry assumption) and halves everything that scales with nq.
+Non-reciprocal magnons (ħω(q) ≠ ħω(−q), e.g. from DMI) are consistent with
+this: they mean S(q,ω) ≠ S(q,−ω), and the −q branch sits at the negative
+frequencies of m(q,t), which the powder average uses. For a DM chain with
+ħω(±0.1) = 56/11 meV the halved and full meshes give identical powder spectra.
+Per-q files, S(r) and `swdos` list only the kept half; the per-q files only
+contain ω ≥ 0, so use `sc_qhalf N` to see ±q dispersions per q.
+
+**`sc_filter K` (anti-aliasing).** Snapshot sampling every `sc_step` steps
+folds all precession above E_Nyquist back into the sampled range, so E_Nyquist
+had to exceed the whole band. With K > 0 each dynamic sample is the moment
+configuration averaged over the preceding K·(sc_step−1)+1 steps with box^K
+weights (done on the real-space moments at O(Natom) per step). The response
+|H(ω)|² = [sin(ωRΔt/2)/(R sin(ωΔt/2))]^(2K) (R = `sc_step`) has zeros at the
+multiples of the sampling frequency, where the frequencies that would alias
+onto low energies are. The passband droop is divided out. The run log prints the
+droop and the worst alias leakage over the written range. Rule of thumb:
+E_Nyquist ≈ 2.5× the highest energy of interest, K = 3. Static S(q) uses the
+raw moments. Caveats: ∫S(q,ω)dω no longer equals the equal-time S(q) (the
+high-energy weight is filtered out on purpose); the first sample comes after one
+filter window; a constant time step is required and a moving local axis
+(`sc_local_axis_mix` > 0) is refused.
+
+**`sc_ensemble I` (incoherent ensembles).** With `C` the ensembles are summed
+into one amplitude before squaring, so the inelastic S grows with `Mensemble`
+and the elastic part with `Mensemble`² — extra ensembles add noise rather
+than reduce it. With `I` each ensemble is its own series (stored as
+consecutive 3-component blocks, memory × `Mensemble`) and the intensities are
+averaged. For identical ensembles `I` equals the one-ensemble result and `C` is
+`Mensemble`² times it.
+
+**`sc_transform F` (FFT).** The direct transform costs O(sc_max_nstep·nw) per
+element. Because exp(iω_j t) depends only on t mod nw, the windowed series is
+folded to length nw and transformed with a built-in FFT (radix-2, Bluestein for
+other lengths), in O(nw log nw). Results equal the direct sum to ~1e-13. On the
+GPU path the device then skips its chunk transform and the host transforms the
+streamed S(q,t). Falls back to the direct sum if the time step is not uniform.
+
+**`sc_print_emax` with the direct transform.** Only the frequencies that are
+read are computed: the written range, nw/2+1 for `do_sc_list`, and the mirrored
+indices for `sc_qhalf`. Without `sc_print_emax`, or with `do_conv` or the FFT,
+all frequencies are computed and the outputs are unchanged. With it, `swdos`
+covers the written range.
+
+**`sc_powder_nmax` (shell subsampling).** Keeps a uniform random subset of
+each over-full |Q| bin (±q pairs together, q = 0 always), using a local
+generator seeded by `sc_qseed`. Unbiased for the shell average; it trades
+noise for cost in a predictable way.
+
+### Choosing the sampling for quasi-elastic scattering
+
+ΔE = h/(sc_nstep·sc_step·Δt) and E_Nyquist = h/(2·sc_step·Δt). Without the
+filter, E_Nyquist must exceed the top of the magnon band; with `sc_filter 3`
+it only needs to be about 2.5× the highest energy written. For example, with
+Δt = 1e-16 s and ΔE ≈ 0.05 meV: unfiltered E_Nyquist = 275 meV gives
+`sc_step 75`, `sc_nstep 11000`; filtered E_Nyquist = 75 meV gives
+`sc_step 276`, `sc_nstep 3000`. Add `sc_transform F`, `sc_ensemble I` with
+several ensembles, `qpoints R` with `sc_qhalf Y`, and `do_sc_powder O`.
+
+### Projection groups (metatype 3)
+
+`do_sc_proj` projects on metatypes. `metatype 0` (default) uses the atom types
+of the posfile; `metatype 1`/`2` split them by coordination number. With
+`metatype 3` the groups are read per basis site from `metatypefile`
+(default name `metatypefile`), one `isite imeta` line per posfile site:
+
+```
+metatype      3
+metatypefile  ./metatypefile
+do_sc_proj    Q
+```
+```
+# isite imeta
+1 1
+2 1
+3 1
+4 2
+5 2
+6 2
+```
+
+Every site must be assigned; groups are numbered 1..NT_meta. Only the
+projections change, not the Hamiltonian. This is used by the spin-dynamics
+correlation paths on CPU and GPU; the CPU Monte Carlo and spin–lattice drivers
+still project on the atom types.
+
+## 7. Remaining actions
+
+1. **Device FFT.** `sc_transform F` runs on the host. A batched cuFFT/hipFFT
+   on the device would need the full series on the device.
+2. **Host memory for large meshes.** The full m_kt (3·nq·sc_max_nstep) is
    still kept on the host: on the CPU for the final transform, and on the GPU
    path only for `sqt` output. Skip it on the GPU when `do_sc Q` (no S(q,t)
    output). On the CPU, accumulate S(q,ω) on the fly as the GPU does.
-4. **GPU projected kernel efficiency.** `GPUSqProjSum` loops over all atoms
+3. **GPU projected kernel efficiency.** `GPUSqProjSum` loops over all atoms
    once per projection type (nproj-fold redundant work). All types can be
    accumulated in one pass.
-5. **Not supported on the GPU path:** `do_conv` convolutions,
+4. **Not supported on the GPU path:** `do_conv` convolutions,
    `do_sc_local_axis`, `sc_average`, and `do_sc T`, because the GPU path calls
    the printers directly.
-6. **Optional powder extras:**
-   * Per-shell random subsampling to cap nq for large supercells.
+5. **Optional powder extras:**
    * Magnetic form factors in the code, using ⟨j₀⟩ coefficients per type.
    * A Blech–Averbach real-space static powder S(Q).
