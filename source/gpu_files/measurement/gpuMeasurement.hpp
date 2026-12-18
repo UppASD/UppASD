@@ -162,6 +162,7 @@ private:
     GpuTensor<real, 3> emomMEnsembleNCSums; 
     GpuTensor<real, 1>  achem_conc_gpu;
     GpuVector<int> atype_counts_gpu;
+    size_t cumu_proj_count = 0;
 
 
 

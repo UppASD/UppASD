@@ -22,7 +22,7 @@ public:
     template<class Iter_t, MeasurementTypeLike Data_t>
     void write(const Iter_t* iteration, const Data_t* data, size_t N, bool force_integer_iteration = false);
     template<class Iter_t, class Data_t, MeasurementTypeLike Row_t>
-    void writeProjected(const Iter_t* iteration, const Data_t* data, size_t nGroups, size_t nSamples);  
+    void writeProjected(const Iter_t* iteration, const Data_t* data, size_t nGroups, size_t nSamples, bool force_integer_iteration = false);  
 
     template<class Iter_t>
     void writeEnergyStd(const Iter_t* iteration, const EnergyData* data, size_t N);
@@ -66,7 +66,7 @@ void MeasurementWriter::write(const Iter_t* iteration, const Data_t* data, size_
 }
 
 template<class Iter_t, class Data_t, MeasurementTypeLike Row_t>
-void MeasurementWriter::writeProjected(const Iter_t* iteration, const Data_t* data, size_t nGroups, size_t nSamples)
+void MeasurementWriter::writeProjected(const Iter_t* iteration, const Data_t* data, size_t nGroups, size_t nSamples, bool force_integer_iteration)
 {
     std::ofstream& out = getFile<Row_t>();
 
@@ -74,7 +74,7 @@ void MeasurementWriter::writeProjected(const Iter_t* iteration, const Data_t* da
     {
         for (size_t group = 0; group < nGroups; ++group)
         {
-            writeIteration(out, static_cast<real>(iteration[sample]));
+            writeIteration(out, static_cast<real>(iteration[sample]), force_integer_iteration);
 
             const Row_t row{static_cast<uint>(group + 1), data[group + nGroups * sample]};
             MeasurementTraits<Row_t>::print(row, out, colWidth, do_jtensor);

@@ -849,6 +849,11 @@ void GpuMeasurement::measureProjBinderCumulant(size_t mstep)
                                         cumu_proj_kernel_blocks.x, atype_counts_gpu, NT, M, *FortranData::temperature,
                                         *FortranData::mub, *FortranData::k_bolt, cumu_proj_buff_gpu);
     ASSERT_GPU_KERNEL("projectedBinderCumulantFinalize");
+
+    if ((cumu_proj_count++ % *FortranData::cumu_buff) == 0)
+    {
+        saveToFile(MeasurementType::ProjectedBinderCumulant);
+    }
 }
 
 void GpuMeasurement::measureBinderCumulant(std::size_t mstep)
@@ -1191,6 +1196,14 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
                 cumu_buff_cpu.data(),
                 1,
                 true
+        );
+    break;
+
+        case MeasurementType::ProjectedBinderCumulant:
+        cumu_proj_buff_cpu.copy_sync(cumu_proj_buff_gpu);
+
+        measurementWriter.writeProjected<size_t, BinderCumulantData, ProjectedBinderCumulantRow>(
+                &cumu_proj_count, cumu_proj_buff_cpu.data(), NT, 1, true
         );
     break;
 

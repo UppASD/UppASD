@@ -6,7 +6,8 @@
 
 enum class MeasurementType : uint8_t
 {
-    AverageMagnetization, BinderCumulant, SkyrmionNumber, Energy, EnergyStd, Autocorrelation
+    AverageMagnetization, BinderCumulant, ProjectedBinderCumulant,
+    SkyrmionNumber, Energy, EnergyStd, Autocorrelation
 };
 
 enum class MeasurementSchedule : uint8_t
