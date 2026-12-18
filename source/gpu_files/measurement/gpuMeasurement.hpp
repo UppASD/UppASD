@@ -161,6 +161,7 @@ private:
     GpuTensor<real, 4> emomMEnsembleNCSums_partial;
     GpuTensor<real, 3> emomMEnsembleNCSums; 
     GpuTensor<real, 1>  achem_conc_gpu;
+    GpuVector<int> atype_counts_gpu;
 
 
 

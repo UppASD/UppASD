@@ -148,6 +148,25 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
         chemical_concentrations_host.FreeHost();
     }
 
+    if (need_cumu_type)
+    {
+        Tensor<int, 1> atype_counts_host;
+        atype_counts_host.AllocateHost(NT);
+        atype_counts_host.zeros();
+
+        for (uint atom = 0; atom < N; ++atom)
+        {
+            const int group = cpuProj.atype(atom) - 1;
+            if (group < 0 || group >= static_cast<int>(NT))
+                throw std::invalid_argument("Invalid atom type projection index.");
+            ++atype_counts_host(group);
+        }
+
+        atype_counts_gpu.Allocate(NT);
+        atype_counts_gpu.copy_sync(atype_counts_host);
+        atype_counts_host.FreeHost();
+    }
+
     if (do_avrg)
     {
         assert(*FortranData::avrg_step > 0 && *FortranData::avrg_buff > 0);
@@ -485,23 +504,26 @@ void GpuMeasurement::release(){
     {
         emomMEnsembleNTSums.Free();
         emomMEnsembleNTSums_partial.Free();
+        atype_gpu.Free();
+
     }
 
     if (need_avrg_chem)
     {
         emomMEnsembleNCSums.Free();
         emomMEnsembleNCSums_partial.Free();
-    }
-
-    if (need_type_map)
-        atype_gpu.Free();
-
-    if (need_asite_map)
-        asite_ch_gpu.Free();
-
-    if (need_avrg_chem)
         achem_ch_gpu.Free();
         achem_conc_gpu.Free();
+    }
+
+    if (need_asite_map){
+        asite_ch_gpu.Free();
+    }
+    if (need_cumu_type){
+     atype_counts_gpu.Free();
+
+    }
+
 
     if (do_skyno == SkyrmionMethod::BruteForce || do_skyno == SkyrmionMethod::Triangulation)
     {
@@ -777,7 +799,7 @@ void GpuMeasurement::measureAverageMagnetization(std::size_t mstep)
 void GpuMeasurement::measureProjAverageMagnetization(size_t mstep)
 {
     const size_t smem = mm::nwarps(mavg_proj_kernel_threads) * sizeof(real);
-    const real normalization = static_cast<real>(NX * NY * NZ);
+    const real normalization = static_cast<real>(NX) * NY * NZ;
 
     if (do_avrg_proj == 'Y')
     {
@@ -804,7 +826,7 @@ void GpuMeasurement::measureProjAverageMagnetization(size_t mstep)
 void GpuMeasurement::measureProjchAverageMagnetization(size_t mstep)
 {
     const size_t smem = mm::nwarps(mavg_projch_kernel_threads) * sizeof(real);
-    const real cellNormalization = static_cast<real>(NX * NY * NZ);
+    const real cellNormalization = static_cast<real>(NX) * NY * NZ;
 
     mm::projectedChemicalAverageMagnetizationPartial<<<mavg_projch_kernel_blocks, mavg_projch_kernel_threads, smem, workStream>>>(emomMEnsembleNCSums,
                                         achem_conc_gpu, Nchmax, M, cellNormalization, mavg_projch_partial_buff);
