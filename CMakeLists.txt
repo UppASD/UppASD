@@ -330,6 +330,11 @@ OPTION(BUILD_PYTHON "Build Python interface"  OFF)
 
 if(USE_FFTW AND FFTW_THREADS_LIB)
    target_compile_definitions(${UppASD_LIB} PRIVATE UPPASD_FFTW_THREADS)
+   message(STATUS "FFTW threaded library: ${FFTW_THREADS_LIB} (UPPASD_FFT_THREADS enabled)")
+elseif(USE_FFTW)
+   message(WARNING "No threaded FFTW library (libfftw3_threads / libfftw3_omp) was found: the CPU "
+      "convolution backend will run its FFTs on ONE thread and UPPASD_FFT_THREADS is ignored.  "
+      "Point FFTW_ROOT (or the FFTW module's prefix) at an FFTW built with --enable-threads/--enable-openmp.")
 endif()
 
 ##############################################################################################

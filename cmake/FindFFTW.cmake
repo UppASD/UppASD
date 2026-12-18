@@ -105,7 +105,7 @@ if( FFTW_ROOT )
 
   find_library(
     FFTW_THREADS_LIB
-    NAMES "fftw3_threads"
+    NAMES "fftw3_threads" "fftw3_omp"
     PATHS ${FFTW_ROOT}
     PATH_SUFFIXES "lib" "lib64"
     NO_DEFAULT_PATH
@@ -149,7 +149,7 @@ else()
 
   find_library(
     FFTW_THREADS_LIB
-    NAMES "fftw3_threads"
+    NAMES "fftw3_threads" "fftw3_omp"
     HINTS ${_fftw_hint_dirs}
     PATHS ${PKG_FFTW_LIBRARY_DIRS} ${LIB_INSTALL_DIR}
     PATH_SUFFIXES "lib" "lib64"

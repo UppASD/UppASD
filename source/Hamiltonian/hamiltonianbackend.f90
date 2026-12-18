@@ -15,7 +15,7 @@ module HamiltonianBackend
    use CPUConvolution, only : cpu_convolution_t, cpu_convolution_eligible, &
       cpu_convolution_init, cpu_convolution_build_kernel, cpu_convolution_apply, &
       cpu_convolution_get_stats, cpu_convolution_clear
-   use CPUFFTProvider, only : cpu_fft_provider_name, cpu_fft_provider_threads
+   use CPUFFTProvider, only : cpu_fft_provider_name, cpu_fft_provider_threads, cpu_fft_provider_thread_note
 #endif
 
    implicit none
@@ -624,6 +624,8 @@ contains
          'Persistent scalar-J CPU convolution ready: ',Natom,' atoms, ',NA, &
          ' basis, provider ',trim(cpu_fft_provider_name()),' threads=', &
          cpu_fft_provider_threads()
+      if (len_trim(cpu_fft_provider_thread_note()) > 0) &
+         write(*,'(2x,a,a)') 'WARNING: ',trim(cpu_fft_provider_thread_note())
 #else
       cpu_ham_backend_reason='CPU convolution support is not compiled into this executable; rebuild with FFTW CPU support (-DUSE_FFTW=ON), or select cpu_ham_backend direct'
 #endif
