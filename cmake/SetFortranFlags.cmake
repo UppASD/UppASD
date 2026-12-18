@@ -6,7 +6,7 @@ message(STATUS "Setting compiler flags.")
 ####################################################################
 # Make sure that the default build type is RELEASE if not specified.
 ####################################################################
-INCLUDE(${CMAKE_MODULE_PATH}/SetCompileFlag.cmake)
+INCLUDE(${CMAKE_CURRENT_LIST_DIR}/SetCompileFlag.cmake)
 
 # Accept the standard CMake configuration names, case-insensitively, and
 # normalise to their canonical spelling.  CMake looks up
