@@ -837,11 +837,19 @@ void GpuMeasurement::measureProjchAverageMagnetization(size_t mstep)
     ASSERT_GPU_KERNEL("projectedChemicalAverageMagnetizationFinalize");
 }
 
-void GpuMeasurement::measureProjBinderCumulant(size_t mstep){
-   //const bool write_total = totalSumOwner == TotalSumOwner::TypeCumulant;
+void GpuMeasurement::measureProjBinderCumulant(size_t mstep)
+{
+    const size_t smem = mm::nwarps(cumu_proj_kernel_threads) * sizeof(real);
 
+    mm::projectedBinderCumulantPartial<<<cumu_proj_kernel_blocks, cumu_proj_kernel_threads, smem, workStream>>>(emomMEnsembleNTSums,
+                                        atype_counts_gpu, NT, M, cumu_proj_partial_buff);
+    ASSERT_GPU_KERNEL("projectedBinderCumulantPartial");
+
+    mm::projectedBinderCumulantFinalize<<<dim3(NT, 1, 1), cumu_proj_kernel_threads, smem, workStream>>>(cumu_proj_partial_buff,
+                                        cumu_proj_kernel_blocks.x, atype_counts_gpu, NT, M, *FortranData::temperature,
+                                        *FortranData::mub, *FortranData::k_bolt, cumu_proj_buff_gpu);
+    ASSERT_GPU_KERNEL("projectedBinderCumulantFinalize");
 }
-
 
 void GpuMeasurement::measureBinderCumulant(std::size_t mstep)
 {
