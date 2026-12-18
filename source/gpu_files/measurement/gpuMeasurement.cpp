@@ -1156,9 +1156,10 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
         cumu_buff_cpu.copy_sync(cumu_buff_gpu);
 
         measurementWriter.write(
-                &cumu_count, // TODO: in fortran the equiv to cumu_count is printed, but should it not be mstep?
+                &cumu_count,
                 cumu_buff_cpu.data(),
-                1
+                1,
+                true
         );
     break;
 

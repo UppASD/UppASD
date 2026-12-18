@@ -52,12 +52,12 @@ private:
 
 
 template<class Iter_t, MeasurementTypeLike Data_t>
-void MeasurementWriter::write(const Iter_t* iteration, const Data_t* data, size_t N, force_integer_iteration = false)
+void MeasurementWriter::write(const Iter_t* iteration, const Data_t* data, size_t N, bool force_integer_iteration)
 {
     std::ofstream& out = getFile<Data_t>();
     for (size_t i = 0; i < N; ++i)
     {
-        writeIteration(out, static_cast<real>(iteration[i]));
+        writeIteration(out, static_cast<real>(iteration[i]), force_integer_iteration);
         MeasurementTraits<Data_t>::print(data[i], out, colWidth, do_jtensor);
         out << '\n';
     }
