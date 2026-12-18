@@ -37,9 +37,9 @@ std::string MeasurementWriter::readSimIDFromFile()
     return value;
 }
 
-void MeasurementWriter::writeIteration(std::ostream& out, real value) const
+void MeasurementWriter::writeIteration(std::ostream& out, real value, bool force_integer_iteration) const
 {
-    if (*FortranData::real_time_measure == 'Y')
+    if (!force_integer_iteration && *FortranData::real_time_measure == 'Y')
     {
         out << std::setw(colWidth) << value;
     }
