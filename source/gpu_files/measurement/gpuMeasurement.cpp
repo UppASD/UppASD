@@ -1146,8 +1146,39 @@ void GpuMeasurement::saveToFile(MeasurementType mtype)
                 mavg_count
         );
 
+        if (do_avrg_proj == 'Y' || do_avrg_proj == 'A')
+        {
+            mavg_proj_buff_cpu.copy_sync(mavg_proj_buff_gpu);
+
+            const uint nGroups = (do_avrg_proj == 'Y') ? NT : NA;
+
+            measurementWriter.writeProjected<real, AverageMagnetizationData, ProjectedAverageMagnetizationRow>(
+                    mavg_iter.data(), mavg_proj_buff_cpu.data(), nGroups, mavg_count
+            );
+        }
+
+        if (do_avrg_projch == 'Y')
+        {
+            mavg_projch_buff_cpu.copy_sync(mavg_projch_buff_gpu);
+
+            measurementWriter.writeProjected<real, AverageMagnetizationProjChData, ChemicalProjectedAverageMagnetizationRow>(
+                    mavg_iter.data(), mavg_projch_buff_cpu.data(), Nchmax, mavg_count
+            );
+        }
+
         mavg_buff_gpu.zeros();
         mavg_buff_cpu.zeros();
+        if (do_avrg_proj == 'Y' || do_avrg_proj == 'A')
+        {
+            mavg_proj_buff_gpu.zeros();
+            mavg_proj_buff_cpu.zeros();
+        }
+
+        if (do_avrg_projch == 'Y')
+        {
+            mavg_projch_buff_gpu.zeros();
+            mavg_projch_buff_cpu.zeros();
+        }
         mavg_count = 0;
         mavg_iter.zeros();
     break;
