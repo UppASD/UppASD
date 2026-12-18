@@ -122,6 +122,30 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
     {
         achem_ch_gpu.Allocate(N);
         achem_ch_gpu.copy_sync(cpuProj.achem_ch);
+
+        Tensor<uint, 1> chemical_counts;
+        chemical_counts.AllocateHost(Nchmax);
+        chemical_counts.zeros();
+
+        for (uint atom = 0; atom < N; ++atom)
+        {
+            const int group = cpuProj.achem_ch(atom) - 1;
+            if (group < 0 || group >= static_cast<int>(Nchmax))
+                throw std::invalid_argument("Invalid chemical projection index.");
+            ++chemical_counts(group);
+        }
+
+        Tensor<real, 1> chemical_concentrations_host;
+        chemical_concentrations_host.AllocateHost(Nchmax);
+
+        for (uint group = 0; group < Nchmax; ++group)
+            chemical_concentrations_host(group) = static_cast<real>(chemical_counts(group)) / N;
+
+        achem_conc_gpu.Allocate(Nchmax);
+        achem_conc_gpu.copy_sync(chemical_concentrations_host);
+
+        chemical_counts.FreeHost();
+        chemical_concentrations_host.FreeHost();
     }
 
     if (do_avrg)
@@ -477,6 +501,7 @@ void GpuMeasurement::release(){
 
     if (need_avrg_chem)
         achem_ch_gpu.Free();
+        achem_conc_gpu.Free();
 
     if (do_skyno == SkyrmionMethod::BruteForce || do_skyno == SkyrmionMethod::Triangulation)
     {
@@ -776,10 +801,18 @@ void GpuMeasurement::measureProjAverageMagnetization(size_t mstep)
     }
 }
 
+void GpuMeasurement::measureProjchAverageMagnetization(size_t mstep)
+{
+    const size_t smem = mm::nwarps(mavg_projch_kernel_threads) * sizeof(real);
+    const real cellNormalization = static_cast<real>(NX * NY * NZ);
 
-void GpuMeasurement::measureProjchAverageMagnetization(size_t mstep){
-    //const bool write_total = totalSumOwner == TotalSumOwner::ChemicalAverage;
+    mm::projectedChemicalAverageMagnetizationPartial<<<mavg_projch_kernel_blocks, mavg_projch_kernel_threads, smem, workStream>>>(emomMEnsembleNCSums,
+                                        achem_conc_gpu, Nchmax, M, cellNormalization, mavg_projch_partial_buff);
+    ASSERT_GPU_KERNEL("projectedChemicalAverageMagnetizationPartial");
 
+    mm::projectedChemicalAverageMagnetizationFinalize<<<dim3(Nchmax, 1, 1), mavg_projch_kernel_threads, smem, workStream>>>(mavg_projch_partial_buff,
+                                        mavg_projch_kernel_blocks.x, Nchmax, M, mavg_projch_buff_gpu, mavg_count);
+    ASSERT_GPU_KERNEL("projectedChemicalAverageMagnetizationFinalize");
 }
 
 void GpuMeasurement::measureProjBinderCumulant(size_t mstep){

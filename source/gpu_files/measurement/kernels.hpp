@@ -192,6 +192,12 @@ __global__ void projectedAverageMagnetizationPartial(const GpuTensor<real, 3> pr
 __global__ void projectedAverageMagnetizationFinalize(const GpuTensor<AvgMPart, 2> blockParts, uint nBlocks, uint nGroups,
                                     uint ensembles, GpuTensor<AverageMagnetizationData, 2> output, uint bufferIndex); 
 
+__global__ void projectedChemicalAverageMagnetizationPartial(const GpuTensor<real, 3> projectedSums, const GpuVector<real> concentrations,
+                                    uint nGroups, uint ensembles, real cellNormalization, GpuTensor<AvgMProjChPart, 2> blockParts);
+
+__global__ void projectedChemicalAverageMagnetizationFinalize(const GpuTensor<AvgMProjChPart, 2> blockParts, uint nBlocks, uint nGroups,
+                                    uint ensembles, GpuTensor<AverageMagnetizationProjChData, 2> output, uint bufferIndex);
+
 
 // ----------------------------- small helpers (host) -----------------------------
     template<class T>

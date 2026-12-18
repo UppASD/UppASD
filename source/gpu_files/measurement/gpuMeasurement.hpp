@@ -160,6 +160,7 @@ private:
     GpuTensor<real, 3> emomMEnsembleNASums; 
     GpuTensor<real, 4> emomMEnsembleNCSums_partial;
     GpuTensor<real, 3> emomMEnsembleNCSums; 
+    GpuTensor<real, 1>  achem_conc_gpu;
 
 
 
@@ -179,6 +180,7 @@ private:
     const dim3 sumOverAtoms_NT_reduce_kernel_blocks;
     const dim3 sumOverAtoms_NA_reduce_kernel_blocks;
     const dim3 sumOverAtoms_NC_reduce_kernel_blocks;
+
         
 
     // Skyrmion number

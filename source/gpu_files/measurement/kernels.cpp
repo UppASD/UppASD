@@ -44,7 +44,7 @@ namespace
         return out; // valid when threadIdx.x==0
     }
 
-        __device__ __forceinline__ real ene_block_reduce(real v, real* shared)
+    __device__ __forceinline__ real ene_block_reduce(real v, real* shared)
     {
         v = warp_reduce_sum(v);
         int lane  = threadIdx.x & (WARPSIZE - 1);       
@@ -1242,4 +1242,106 @@ __global__ void kernels::measurement::projectedAverageMagnetizationFinalize(cons
         const real mean_m = output(group, bufferIndex).m;
         output(group, bufferIndex).m_stdv = sqrt(fmax(mean_m2 - mean_m * mean_m, real(0)));
     }
+}
+
+__global__ void kernels::measurement::projectedChemicalAverageMagnetizationPartial(const GpuTensor<real, 3> projectedSums, const GpuVector<real> concentrations,
+                                                        uint nGroups, uint ensembles, real cellNormalization, GpuTensor<AvgMProjChPart, 2> blockParts)
+{
+    const uint group = blockIdx.y;
+    if (group >= nGroups) return;
+
+    const real concentration = concentrations(group);
+    const real normalization = concentration > 0 ? concentration * cellNormalization : real(1);
+    const uint stride = blockDim.x * gridDim.x;
+
+    real sx = 0, sy = 0, sz = 0, sm = 0, sm2 = 0, smag = 0;
+
+    for (uint ensemble = blockIdx.x * blockDim.x + threadIdx.x; ensemble < ensembles; ensemble += stride)
+    {
+        const real mx = projectedSums(0, group, ensemble) / normalization;
+        const real my = projectedSums(1, group, ensemble) / normalization;
+        const real mz = projectedSums(2, group, ensemble) / normalization;
+        const real m = vnorm3(mx, my, mz);
+
+        sx += mx;
+        sy += my;
+        sz += mz;
+        sm += m;
+        sm2 += m * m;
+        smag += projectedSums(3, group, ensemble) / normalization;
+    }
+
+    extern __shared__ real shared[];
+
+    real r = block_reduce_sum_1d(sx, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).mx = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sy, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).my = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sz, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).mz = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sm, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).m = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sm2, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).m2 = r;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(smag, shared);
+    if (threadIdx.x == 0) blockParts(blockIdx.x, group).sum_magnitude = r;
+}
+
+__global__ void kernels::measurement::projectedChemicalAverageMagnetizationFinalize(const GpuTensor<AvgMProjChPart, 2> blockParts, uint nBlocks, uint nGroups,
+                                                        uint ensembles, GpuTensor<AverageMagnetizationProjChData, 2> output, uint bufferIndex)
+{
+    const uint group = blockIdx.x;
+    if (group >= nGroups) return;
+
+    real sx = 0, sy = 0, sz = 0, sm = 0, sm2 = 0, smag = 0;
+
+    for (uint b = threadIdx.x; b < nBlocks; b += blockDim.x)
+    {
+        sx += blockParts(b, group).mx;
+        sy += blockParts(b, group).my;
+        sz += blockParts(b, group).mz;
+        sm += blockParts(b, group).m;
+        sm2 += blockParts(b, group).m2;
+        smag += blockParts(b, group).sum_magnitude;
+    }
+
+    extern __shared__ real shared[];
+
+    real r = block_reduce_sum_1d(sx, shared);
+    if (threadIdx.x == 0) output(group, bufferIndex).m_x = r / ensembles;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sy, shared);
+    if (threadIdx.x == 0) output(group, bufferIndex).m_y = r / ensembles;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sz, shared);
+    if (threadIdx.x == 0) output(group, bufferIndex).m_z = r / ensembles;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sm, shared);
+    if (threadIdx.x == 0) output(group, bufferIndex).m = r / ensembles;
+    __syncthreads();
+
+    r = block_reduce_sum_1d(sm2, shared);
+    if (threadIdx.x == 0)
+    {
+        const real mean_m2 = r / ensembles;
+        const real mean_m = output(group, bufferIndex).m;
+        output(group, bufferIndex).m_stdv = sqrt(fmax(mean_m2 - mean_m * mean_m, real(0)));
+    }
+    __syncthreads();
+
+    r = block_reduce_sum_1d(smag, shared);
+    if (threadIdx.x == 0) output(group, bufferIndex).sum_magnitude = r / ensembles;
 }
