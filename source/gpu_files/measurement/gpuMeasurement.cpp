@@ -90,12 +90,12 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
     
     isAllocated = false;
 
-    if (do_avrg_proj == 'Y' || do_avrg_proj == 'A' || do_avrg_projch == 'Y'
+   /* if (do_avrg_proj == 'Y' || do_avrg_proj == 'A' || do_avrg_projch == 'Y'
         || do_cumu_proj == 'Y' || do_cumu_proj == 'A')
     {
         std::cout << "Warning: projected averages/cumulants are not yet computed on GPU, "
                   << "no projected output will be written" << std::endl;
-    }
+    }*/
 
     const bool need_avrg_site = do_avrg && do_avrg_proj == 'A';
     const bool need_avrg_type = do_avrg && do_avrg_proj == 'Y';
@@ -688,89 +688,32 @@ void GpuMeasurement::measure(std::size_t mstep)
 
 void GpuMeasurement::flushMeasurements(std::size_t mstep)
 {
-    --mstep; // this is because the simulation loop begins at 1 because of Fortran indexing
+    ASSERT_GPU(GPU_DEVICE_SYNCHRONIZE());
 
-    const bool flush_avrg_proj = do_avrg && (do_avrg_proj == 'Y' || do_avrg_proj == 'A');
-    const bool flush_avrg_projch = do_avrg && (do_avrg_projch == 'Y');
-
-    selectTotalSumOwner(do_avrg || do_cumu,flush_avrg_proj,flush_avrg_projch,false);
-
-    if (do_avrg || do_cumu)
+    if (do_avrg && mavg_count > 0)
     {
-        calculateEmomMSum();
-        stopwatch.add("sum reduction of emomM for shared use");
+        saveToFile(MeasurementType::AverageMagnetization);
     }
 
-    if (do_ene > 0 && ((do_gpu_measurements && (do_ene == 1)) || do_cumu))
+    if (do_gpu_measurements && do_ene > 0 && energy_count > 0)
     {
-        calculateEnergySumsOverAtoms();
-        stopwatch.add("sum reduction of energy contributions");
+        saveToFile(MeasurementType::Energy);
     }
 
-    if (flush_avrg_proj)
+    if (do_skyno != SkyrmionMethod::None && skyno_count > 0)
     {
-        if (do_avrg_proj == 'Y')
-        {
-            // TODO: final type-projected average accumulation
-        }
-        else if (do_avrg_proj == 'A')
-        {
-            // TODO: final site-projected average accumulation
-        }
+        saveToFile(MeasurementType::SkyrmionNumber);
     }
 
-    if (flush_avrg_projch)
+    if (do_autocorr && ac_count > 0)
     {
-        // TODO: final chemical-projected average accumulation
+        saveToFile(MeasurementType::Autocorrelation);
     }
 
-    if (do_avrg)
-    {
-        measureAverageMagnetization(mstep);
-        stopwatch.add("average magnetization");
-
-        if (mavg_count > 0)
-            saveToFile(MeasurementType::AverageMagnetization);
-    }
-
-    if (do_gpu_measurements && (do_ene>0))
-    {
-        measureEnergy(mstep);
-        stopwatch.add("energy");
-
-        if (energy_count > 0)
-            saveToFile(MeasurementType::Energy);
-    }
-
-    if (do_cumu)
-    {
-        measureBinderCumulant(mstep);
-        stopwatch.add("binder cumulant");
-
-        if (cumu_count > 0)
-            saveToFile(MeasurementType::BinderCumulant);
-    }
-
-    if (do_skyno != SkyrmionMethod::None)
-    {
-        measureSkyrmionNumber(mstep);
-        stopwatch.add("skyrmion number");
-
-        if (skyno_count > 0)
-            saveToFile(MeasurementType::SkyrmionNumber);
-    }
-
-    if (do_autocorr)
-    {
-        if (ac_count > 0)
-            saveToFile(MeasurementType::Autocorrelation);
-    }
-
-    cpuMeas.flushMeasurements(mstep + 1); 
+    cpuMeas.flushMeasurements(mstep);
 
     ASSERT_GPU(GPU_DEVICE_SYNCHRONIZE());
 }
-
 
 void GpuMeasurement::measureAverageMagnetization(std::size_t mstep)
 {
