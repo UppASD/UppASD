@@ -129,3 +129,22 @@ struct AutocorrelationData
     const real* values{};
     size_t size{};
 };
+
+
+struct ProjectedAverageMagnetizationRow
+{
+    uint projection{};
+    AverageMagnetizationData average{};
+};
+
+struct ChemicalProjectedAverageMagnetizationRow
+{
+    uint projection{};
+    AverageMagnetizationProjChData average{};
+};
+
+struct ProjectedBinderCumulantRow
+{
+    uint type{};
+    BinderCumulantData cumulant{};
+};

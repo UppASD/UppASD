@@ -216,3 +216,54 @@ struct MeasurementTraits<AutocorrelationData>
             out << std::setw(width) << a.values[j];
     }
 };
+
+template<> struct MeasurementTraits<ProjectedAverageMagnetizationRow>
+{
+    static constexpr std::string_view filebase = "projavgs";
+
+    static void write_header(std::ostream& out, int w, bool)
+    {
+        const char* iteration = (*FortranData::real_time_measure == 'Y') ? "Time[s]" : "#Iter";
+        write_cols(out, w, iteration, "Proj", "<M>", "M_{stdv}", "<M>_x", "<M>_y", "<M>_z");
+    }
+
+    static void print(const ProjectedAverageMagnetizationRow& d, std::ostream& out, int w, bool)
+    {
+        write_cols(out, w, d.projection, d.average.m, d.average.m_stdv,
+                   d.average.m_x, d.average.m_y, d.average.m_z);
+    }
+};
+
+template<> struct MeasurementTraits<ChemicalProjectedAverageMagnetizationRow>
+{
+    static constexpr std::string_view filebase = "projchavgs";
+
+    static void write_header(std::ostream& out, int w, bool)
+    {
+        const char* iteration = (*FortranData::real_time_measure == 'Y') ? "#Time[s]" : "# Iter.";
+        write_cols(out, w, iteration, "Proj", "<M>", "M_{stdv}", "<M>_x", "<M>_y", "<M>_z", "\\sum<M>");
+    }
+
+    static void print(const ChemicalProjectedAverageMagnetizationRow& d, std::ostream& out, int w, bool)
+    {
+        write_cols(out, w, d.projection, d.average.m, d.average.m_stdv,
+                   d.average.m_x, d.average.m_y, d.average.m_z, d.average.sum_magnitude);
+    }
+};
+
+template<> struct MeasurementTraits<ProjectedBinderCumulantRow>
+{
+    static constexpr std::string_view filebase = "projcumulants";
+
+    static void write_header(std::ostream& out, int w, bool)
+    {
+        write_cols(out, w, "# ter.", "Type", "<M>", "<M^2>", "<M^4>", "U_{Binder}", "\\chi");
+    }
+
+    static void print(const ProjectedBinderCumulantRow& d, std::ostream& out, int w, bool)
+    {
+        const auto& c = d.cumulant;
+        write_cols(out, w, d.type, c.avrgmcum, c.avrgm2cum, c.avrgm4cum,
+                   c.binderc, c.pmsusc);
+    }
+};

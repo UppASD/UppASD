@@ -20,7 +20,7 @@ public:
                                int padding = 6);
 
     template<class Iter_t, MeasurementTypeLike Data_t>
-    void write(const Iter_t* iteration, const Data_t* data, size_t N);
+    void write(const Iter_t* iteration, const Data_t* data, size_t N, bool force_integer_iteration = false);
 
     template<class Iter_t>
     void writeEnergyStd(const Iter_t* iteration, const EnergyData* data, size_t N);
@@ -36,7 +36,7 @@ private:
     std::string filename() const;
 
     static std::string readSimIDFromFile();
-    void writeIteration(std::ostream& out, real value) const;
+    void writeIteration(std::ostream& out, real value, bool force_integer_iteration = false) const;
 
 private:
     bool do_jtensor;
@@ -52,7 +52,7 @@ private:
 
 
 template<class Iter_t, MeasurementTypeLike Data_t>
-void MeasurementWriter::write(const Iter_t* iteration, const Data_t* data, size_t N)
+void MeasurementWriter::write(const Iter_t* iteration, const Data_t* data, size_t N, force_integer_iteration = false)
 {
     std::ofstream& out = getFile<Data_t>();
     for (size_t i = 0; i < N; ++i)

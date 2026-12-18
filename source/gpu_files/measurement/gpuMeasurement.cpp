@@ -954,7 +954,6 @@ void GpuMeasurement::measureSkyrmionNumber(std::size_t mstep)
     }
 }
 
-
 void GpuMeasurement::measureEnergy(size_t mstep)
 {
     // copy from gpuLattice to energy gpu buffer,
@@ -1029,8 +1028,6 @@ void GpuMeasurement::updateAC(std::size_t mstep)
     }
    
 }
-   
-
 
 void GpuMeasurement::calculateEmomMSum()
 {
