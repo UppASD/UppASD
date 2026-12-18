@@ -238,6 +238,7 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
     }
 
            if(do_cumu_proj == 'Y'){
+            assert(*FortranData::cumu_step > 0 && *FortranData::cumu_buff > 0);
             cumu_proj_kernel_threads = {256,1,1};
 
             cumu_proj_kernel_blocks = {mm::ceil_div(M, cumu_proj_kernel_threads.x),NT,1};
