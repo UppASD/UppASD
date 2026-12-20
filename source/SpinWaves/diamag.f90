@@ -33,6 +33,11 @@ module diamag
    integer          :: diamag_nfreq    !< Number of frequencies w in S(k,w)
    real(dblprec), dimension(3)    :: diamag_qvect=0.0_dblprec !< Spin spiral ordering vector
    real(dblprec), dimension(3)    :: diamag_nvect !< Spin spiral pitch vector
+   character(len=1) :: diamag_powder  !< Powder-average S(q,w) on |Q| shells instead of the qpoints list (Y/N)
+   integer          :: diamag_ndir    !< Directions per |Q| shell for diamag_powder
+   real(dblprec)    :: diamag_dq      !< |Q| shell spacing (sc_qmax units; <=0: supercell grid spacing)
+   real(dblprec)    :: diamag_emax    !< Upper energy of the S(q,w) mesh in meV (<=0: 1.1 x max eigenvalue)
+   real(dblprec)    :: diamag_sigma   !< Gaussian width of each mode in meV (<=0: exp(-0.1 dE^2), sigma=sqrt(5))
 
    !
 
@@ -55,6 +60,11 @@ contains
       diamag_mix=0.030_dblprec
       diamag_thresh=1.0d-8
       diamag_nfreq=200
+      diamag_powder='N'
+      diamag_ndir=200
+      diamag_dq=0.0_dblprec
+      diamag_emax=-1.0_dblprec
+      diamag_sigma=-1.0_dblprec
       !diamag_eps=-1.0_dblprec
       !diamag_qvect=0.0_dblprec
       !diamag_nvect(1:2)=0.0_dblprec;diamag_nvect(3)=1.0_dblprec
@@ -92,6 +102,9 @@ contains
       real(dblprec), dimension(:), allocatable :: eig_val
       complex(dblprec), dimension(:,:,:,:,:), allocatable ::   jtens_q  !< FT of Exchange tensor
       real(dblprec), dimension(:,:), allocatable :: q_ext
+      real(dblprec), dimension(:,:), allocatable :: qd !< q-vectors treated (qpoints list, or |Q| shells)
+      integer :: nqd, nshell, ishell0
+      real(dblprec) :: dqs
       !
       real(dblprec) :: msat,tcmfa,tcrpa
       !
@@ -99,10 +112,20 @@ contains
       !
       print '(1x,a)', 'Calculating LSWT magnon dispersions'
 
+      ! q-vectors: the qpoints list, or directions on |Q| shells for the powder average
+      if (diamag_powder=='Y') then
+         call powder_qset(qd,nqd,nshell,ishell0,dqs)
+      else
+         nqd=nq
+         allocate(qd(3,nqd),stat=i_stat)
+         call memocc(i_stat,product(shape(qd))*kind(qd),'qd','setup_tensor_hamiltonian')
+         qd=q(:,1:nq)
+      end if
+
       ! Hamiltonian dimension = 4x number of atoms
       hdim=2*NA
       ! Extended q-mesh to capture -q and phasons
-      nq_ext=nq*6
+      nq_ext=nqd*6
       allocate(magham(hdim,hdim),stat=i_stat)
       call memocc(i_stat,product(shape(magham))*kind(magham),'magham','setup_tensor_hamiltonian')
       magham=0.0_dblprec
@@ -143,7 +166,7 @@ contains
 
       im=(0.0_dblprec,1.0_dblprec)
 
-      call clone_q(nq,q,nq_ext,q_ext,diamag_qvect)
+      call clone_q(nqd,qd,nq_ext,q_ext,diamag_qvect)
 
       z(1)=0.0_dblprec;z(2)=0.0_dblprec;z(3)=1.0_dblprec
 
@@ -159,7 +182,7 @@ contains
 
       !Toth and Lake loop over k-vectors 
       !print *,nq,nq_ext
-      do iq=1,3*nq
+      do iq=1,3*nqd
          !do iq=1,nq_ext
 
          ! Sub-matrices A(k),B(k),C
@@ -172,9 +195,9 @@ contains
                call find_uv(uj,vj,emomM(:,ja,1))
 
                ! iq+3*nq -> negative q
-               A_k(ia,ja) =A_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nq),conjg(uj))
+               A_k(ia,ja) =A_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nqd),conjg(uj))
                A_km(ia,ja)=A_km(ia,ja)+0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq),conjg(uj))
-               B_k(ia,ja) =B_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nq),uj)
+               B_k(ia,ja) =B_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nqd),uj)
                C_k(ia,ia) =C_k(ia,ia) +1.0_dblprec*mmom(ja,1)*sJs(vi,Jtens_q(:,:,ia,ja,0),vj)
 
                ! Also mount S' for later correlation function use 
@@ -254,18 +277,22 @@ contains
       end do
 
 
-      ncams_file = 'ncams.'//trim(simid)//'.out'
-      tcmfa=0.0_dblprec
-      tcrpa=0.0_dblprec
-      msat=sum(mmom(:,1),1)/natom
-      call printEnergies(ncams_file,nc_eval_q(1:NA,1:nq),msat,tcmfa,tcrpa,NA,2)
-      !if(norm2(diamag_qvect)>1.0e-12_dblprec) then
-      ncams_file = 'ncams+q.'//trim(simid)//'.out'
-      call printEnergies(ncams_file,nc_eval_q(1:NA,nq+1:2*nq),msat,tcmfa,tcrpa,NA,2)
-      ncams_file = 'ncams-q.'//trim(simid)//'.out'
-      call printEnergies(ncams_file,nc_eval_q(1:NA,2*nq+1:3*nq),msat,tcmfa,tcrpa,NA,2)
-      !end if
-
+      if (diamag_powder=='Y') then
+         call diamag_powder_write(NA,nqd,nq_ext,diamag_nfreq,qd,nc_eval_q,S_prime,simid,diamag_nvect, &
+            nshell,ishell0,dqs)
+      else
+         ncams_file = 'ncams.'//trim(simid)//'.out'
+         tcmfa=0.0_dblprec
+         tcrpa=0.0_dblprec
+         msat=sum(mmom(:,1),1)/natom
+         call printEnergies(ncams_file,nc_eval_q(1:NA,1:nq),msat,tcmfa,tcrpa,NA,2)
+         !if(norm2(diamag_qvect)>1.0e-12_dblprec) then
+         ncams_file = 'ncams+q.'//trim(simid)//'.out'
+         call printEnergies(ncams_file,nc_eval_q(1:NA,nq+1:2*nq),msat,tcmfa,tcrpa,NA,2)
+         ncams_file = 'ncams-q.'//trim(simid)//'.out'
+         call printEnergies(ncams_file,nc_eval_q(1:NA,2*nq+1:3*nq),msat,tcmfa,tcrpa,NA,2)
+         !end if
+      end if
 
       !!! write (filn,'(''ncams_evec.'',a,''.out'')') trim(simid)
       !!! open(ofileno,file=filn, position='append')
@@ -283,7 +310,11 @@ contains
       !end if
 
 
-      call diamag_sqw(NA,nq,nq_ext,diamag_nfreq,q,nc_eval_q,S_prime,simid,diamag_nvect)
+      if (diamag_powder/='Y') call diamag_sqw(NA,nq,nq_ext,diamag_nfreq,q,nc_eval_q,S_prime,simid,diamag_nvect)
+
+      i_all=-product(shape(qd))*kind(qd)
+      deallocate(qd,stat=i_stat)
+      call memocc(i_stat,i_all,'qd','setup_tensor_hamiltonian')
 
       i_all=-product(shape(magham))*kind(magham)
       deallocate(magham,stat=i_stat)
@@ -551,7 +582,7 @@ contains
       integer, intent(in) :: nq      !< Number of k-vectors
       integer, intent(in) :: nq_ext  !< Extended number of k-vectors
       integer, intent(in) :: nw      !< Number of freqiencies
-      real(dblprec), dimension(3,0:nq), intent(in) :: q !< Qpoints 
+      real(dblprec), dimension(3,nq), intent(in) :: q !< Qpoints 
       real(dblprec), dimension(2*NA,nq_ext), intent(in)  :: nc_eval_q !< Eigenvalues
       complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in)  :: S_prime !< Dynamical matrix
       character(len=8), intent(in) :: simid !< Name of simulation
@@ -565,16 +596,15 @@ contains
       !
       real(dblprec) :: qnorm, qnorm2, polfac
       real(dblprec), dimension(3,3) ::  unit3 
-      complex(dblprec), dimension(3,3) ::  R1, R2, eye, skew
+      complex(dblprec), dimension(3,3) ::  R1, R2
       complex(dblprec), dimension(:,:), allocatable :: sqwint_diamag
       !
       integer :: iq, ia, iw, hdim
       integer :: i_all, i_stat
       integer :: alfa, beta
-      real(dblprec) :: eig_max, delta_e
+      real(dblprec) :: eig_max, gcoef
       real(dblprec) :: dtemp !< Temperature in correlation function
       character(len=30) :: filn
-      complex(dblprec) :: cone = (0.0_dblprec,1.0_dblprec)
 
       hdim=2*NA
       !dtemp=1.0e-3_dblprec
@@ -601,25 +631,14 @@ contains
 
       ! Fill energy array
       eig_max=maxval(nc_eval_q)
-      delta_e=1.1_dblprec*eig_max/(1.0_dblprec*nw)
+      call energy_mesh(nw,eig_max,hbarw,gcoef)
       do iw=0,nw
-         hbarw(iw)=iw*delta_e
          bdist(iw)=1.0_dblprec/(exp(1.0e-3_dblprec*hbarw(iw)/(k_bolt_ev*dtemp))-1.0_dblprec)
          !write (999,'(i5,2g20.10)') iw, hbarw(iw), bdist(iw)
       end do
 
       ! Construct rotation matrices R1, R2
-      R2(1,1)=n_vec(1)*n_vec(1); R2(1,2)=n_vec(1)*n_vec(2); R2(1,3)=n_vec(1)*n_vec(3)
-      R2(2,1)=n_vec(2)*n_vec(1); R2(2,2)=n_vec(2)*n_vec(2); R2(2,3)=n_vec(2)*n_vec(3)
-      R2(3,1)=n_vec(3)*n_vec(1); R2(3,2)=n_vec(3)*n_vec(2); R2(3,3)=n_vec(3)*n_vec(3)
-      eye=0.0_dblprec;eye(1,1)=1.0_dblprec;eye(2,2)=1.0_dblprec;eye(3,3)=1.0_dblprec
-      skew=0.0_dblprec;
-      skew(1,2)=-n_vec(3);skew(2,1)= n_vec(3)
-      skew(1,3)= n_vec(2);skew(3,1)=-n_vec(2)
-      skew(2,3)=-n_vec(1);skew(3,2)= n_vec(1)
-      skew=-skew
-      R1=eye-cone*skew-R2
-      R1=0.5_dblprec*R1
+      call spiral_rotations(n_vec,R1,R2)
 
       sqw_prime=0.0_dblprec
 
@@ -632,14 +651,14 @@ contains
                   do ia=1,na
                      sqw_prime(alfa,beta,iw,iq) = sqw_prime(alfa,beta,iw,iq) &
                         + S_prime(ia,ia,alfa,beta,iq) &    ! S_prime
-                        * real(exp(-0.1_dblprec*(hbarw(iw)-(nc_eval_q(ia,iq)))**2)) &   ! delta function (check broadening, now 10)
+                        * real(exp(-gcoef*(hbarw(iw)-(nc_eval_q(ia,iq)))**2)) &   ! delta function (Gaussian, diamag_sigma)
                         * (0*bdist(iw)+0.5_dblprec*(1.0_dblprec+1.0_dblprec))  ! occupation (Check gii)
                   end do
                   !!Negative eigenvalues 
                   do ia=na+1,2*na
                      sqw_prime(alfa,beta,iw,iq)=sqw_prime(alfa,beta,iw,iq) &
                         + S_prime(ia,ia,alfa,beta,iq) &    ! S_prime
-                        * real(exp(-0.1_dblprec*(hbarw(iw)+(nc_eval_q(ia,iq)))**2)) &   ! delta function (check broadening, now 10)
+                        * real(exp(-gcoef*(hbarw(iw)+(nc_eval_q(ia,iq)))**2)) &   ! delta function (Gaussian, diamag_sigma)
                         * (0*bdist(iw)+0.5_dblprec*(1.0_dblprec-1.0_dblprec))  ! occupation (Check gii)
                   end do
                end do
@@ -794,6 +813,172 @@ contains
    !!!       return
    !!!       !
    !!!    end subroutine normalize_moments
+
+   !---------------------------------------------------------------------------------
+   !> @brief q-vectors on |Q| shells for the LSWT powder average (diamag_powder Y)
+   !> @details Shell i sits at |Q| = i*dq for sc_qmin <= i*dq <= sc_qmax (i >= 1) and
+   !> carries diamag_ndir directions on a Fibonacci sphere. Since LSWT is not tied
+   !> to the supercell, the shells are continuous in |Q| and evenly covered.
+   !---------------------------------------------------------------------------------
+   subroutine powder_qset(qd,nqd,nshell,ishell0,dq)
+      use Constants, only : pi
+      use Qvectors,  only : q_rmin, q_rmax, q_scale, q_dq_auto, q_unit_label
+      implicit none
+      real(dblprec), dimension(:,:), allocatable, intent(out) :: qd
+      integer, intent(out) :: nqd, nshell, ishell0
+      real(dblprec), intent(out) :: dq
+      integer :: is, k, i_stat
+      real(dblprec) :: qn, z, r, phi, golden
+
+      dq = diamag_dq
+      if (dq<=0.0_dblprec) dq = q_dq_auto
+      if (q_rmax<=0.0_dblprec .or. dq<=0.0_dblprec .or. diamag_ndir<1) then
+         write(*,'(1x,a)') 'ERROR: diamag_powder Y needs sc_qmax > 0, diamag_ndir >= 1 and a positive diamag_dq'
+         stop
+      end if
+      ishell0 = max(1, ceiling(q_rmin/dq-1.0e-9_dblprec))
+      nshell = floor(q_rmax/dq+1.0e-9_dblprec) - ishell0 + 1
+      if (nshell<1) then
+         write(*,'(1x,a)') 'ERROR: diamag_powder Y: no |Q| shell between sc_qmin and sc_qmax'
+         stop
+      end if
+      nqd = nshell*diamag_ndir
+      allocate(qd(3,nqd),stat=i_stat)
+      call memocc(i_stat,product(shape(qd))*kind(qd),'qd','powder_qset')
+
+      golden = pi*(3.0_dblprec-sqrt(5.0_dblprec))
+      do is=1,nshell
+         qn = (ishell0+is-1)*dq/q_scale
+         do k=1,diamag_ndir
+            z = 1.0_dblprec-(2*k-1)/real(diamag_ndir,dblprec)
+            r = sqrt(max(0.0_dblprec,1.0_dblprec-z*z))
+            phi = (k-1)*golden
+            qd(:,(is-1)*diamag_ndir+k) = qn*(/ r*cos(phi), r*sin(phi), z /)
+         end do
+      end do
+      write(*,'(1x,a,i6,a,f10.5,a,f10.5,a,a,a,i6,a)') 'LSWT powder: ',nshell,' |Q| shells, ', &
+         ishell0*dq,' to ',(ishell0+nshell-1)*dq,' ',trim(q_unit_label),', ',diamag_ndir,' directions each'
+   end subroutine powder_qset
+
+   !---------------------------------------------------------------------------------
+   !> @brief Powder-averaged LSWT S(|Q|,E), written to ncsqw_powder.simid.out
+   !> @details S(q,E) is formed for each q as in diamag_sqw and reduced at once, so the
+   !> (3,3,nw,nq) array is never stored. Columns follow the ASD powder files:
+   !> |Q|, E, n_q, S_xx, S_yy, S_zz, Tr S, S_perp = sum_ab (delta_ab - Qa Qb) Re S^ab.
+   !---------------------------------------------------------------------------------
+   subroutine diamag_powder_write(NA,nq,nq_ext,nw,q,nc_eval_q,S_prime,simid,n_vec,nshell,ishell0,dq)
+      use Qvectors, only : q_unit_label
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, nw, nshell, ishell0
+      real(dblprec), dimension(3,nq), intent(in) :: q
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in) :: S_prime
+      character(len=8), intent(in) :: simid
+      real(dblprec), dimension(3), intent(in) :: n_vec
+      real(dblprec), intent(in) :: dq
+
+      integer :: is, k, iq, iw, ia, a, b, s3, kq, ndir
+      real(dblprec) :: gcoef
+      real(dblprec), dimension(0:nw) :: hbarw
+      real(dblprec), dimension(3) :: qhat
+      real(dblprec), dimension(3,3) :: pf, sre
+      complex(dblprec), dimension(3,3) :: R1, R2, sw
+      complex(dblprec), dimension(3,3,0:2) :: sp
+      real(dblprec), dimension(:,:,:), allocatable :: sbin
+      character(len=64) :: filn
+
+      ndir = nq/nshell
+      call energy_mesh(nw,maxval(nc_eval_q),hbarw,gcoef)
+      call spiral_rotations(n_vec,R1,R2)
+      allocate(sbin(5,nshell,0:nw))
+      sbin = 0.0_dblprec
+
+      !$omp parallel do default(shared) private(is,k,iq,iw,ia,a,b,s3,kq,qhat,pf,sre,sw,sp) schedule(dynamic)
+      do is=1,nshell
+         do k=1,ndir
+            iq = (is-1)*ndir+k
+            qhat = q(:,iq)/norm2(q(:,iq))
+            do b=1,3
+               do a=1,3
+                  pf(a,b) = -qhat(a)*qhat(b)
+               end do
+               pf(b,b) = pf(b,b)+1.0_dblprec
+            end do
+            do iw=0,nw
+               ! q, q+Q and q-Q of the (spiral) rotating frame, as in diamag_sqw
+               sp = 0.0_dblprec
+               do s3=0,2
+                  kq = iq+s3*nq
+                  do ia=1,NA
+                     sp(:,:,s3) = sp(:,:,s3) + S_prime(ia,ia,:,:,kq)*exp(-gcoef*(hbarw(iw)-nc_eval_q(ia,kq))**2)
+                  end do
+               end do
+               sw = matmul(sp(:,:,0),R2) + matmul(sp(:,:,1),R1) + matmul(sp(:,:,2),conjg(R1))
+               sre = real(sw,dblprec)
+               sbin(1,is,iw) = sbin(1,is,iw) + sre(1,1)
+               sbin(2,is,iw) = sbin(2,is,iw) + sre(2,2)
+               sbin(3,is,iw) = sbin(3,is,iw) + sre(3,3)
+               sbin(4,is,iw) = sbin(4,is,iw) + sre(1,1)+sre(2,2)+sre(3,3)
+               sbin(5,is,iw) = sbin(5,is,iw) + sum(pf*sre)
+            end do
+         end do
+      end do
+      !$omp end parallel do
+      sbin = sbin/ndir
+
+      write (filn,'(''ncsqw_powder.'',a,''.out'')') trim(simid)
+      open(ofileno, file=filn, status='replace')
+      write(ofileno,'(a,a,a,es14.6,a,i0)') '# LSWT powder average (T=0). |Q| unit: ',trim(q_unit_label), &
+         '  shell spacing: ',dq,'  directions per shell: ',ndir
+      write(ofileno,'(a)') '#      |Q|          E(meV)     n_q           S_xx            S_yy            S_zz'// &
+         '           Tr(S)          S_perp'
+      do is=1,nshell
+         do iw=0,nw
+            write(ofileno,'(f12.6,2x,f12.6,2x,i7,2x,5es17.8e3)') (ishell0+is-1)*dq, hbarw(iw), ndir, sbin(:,is,iw)
+         end do
+         write(ofileno,*)
+      end do
+      close(ofileno)
+      deallocate(sbin)
+   end subroutine diamag_powder_write
+
+   !> Energy mesh hbarw(0:nw) (meV) and Gaussian coefficient exp(-gcoef dE^2) of the modes
+   subroutine energy_mesh(nw,eig_max,hbarw,gcoef)
+      implicit none
+      integer, intent(in) :: nw
+      real(dblprec), intent(in) :: eig_max
+      real(dblprec), dimension(0:nw), intent(out) :: hbarw
+      real(dblprec), intent(out) :: gcoef
+      integer :: iw
+      real(dblprec) :: delta_e
+      delta_e=1.1_dblprec*eig_max/(1.0_dblprec*nw)
+      if (diamag_emax>0.0_dblprec) delta_e=diamag_emax/nw
+      do iw=0,nw
+         hbarw(iw)=iw*delta_e
+      end do
+      gcoef=0.1_dblprec
+      if (diamag_sigma>0.0_dblprec) gcoef=0.5_dblprec/diamag_sigma**2
+   end subroutine energy_mesh
+
+   !> Rotation matrices R1, R2 of a spin spiral with pitch vector n_vec (Toth and Lake)
+   subroutine spiral_rotations(n_vec,R1,R2)
+      implicit none
+      real(dblprec), dimension(3), intent(in) :: n_vec
+      complex(dblprec), dimension(3,3), intent(out) :: R1, R2
+      complex(dblprec), dimension(3,3) :: eye, skew
+      complex(dblprec) :: cone = (0.0_dblprec,1.0_dblprec)
+      R2(1,1)=n_vec(1)*n_vec(1); R2(1,2)=n_vec(1)*n_vec(2); R2(1,3)=n_vec(1)*n_vec(3)
+      R2(2,1)=n_vec(2)*n_vec(1); R2(2,2)=n_vec(2)*n_vec(2); R2(2,3)=n_vec(2)*n_vec(3)
+      R2(3,1)=n_vec(3)*n_vec(1); R2(3,2)=n_vec(3)*n_vec(2); R2(3,3)=n_vec(3)*n_vec(3)
+      eye=0.0_dblprec;eye(1,1)=1.0_dblprec;eye(2,2)=1.0_dblprec;eye(3,3)=1.0_dblprec
+      skew=0.0_dblprec;
+      skew(1,2)=-n_vec(3);skew(2,1)= n_vec(3)
+      skew(1,3)= n_vec(2);skew(3,1)=-n_vec(2)
+      skew(2,3)=-n_vec(1);skew(3,2)= n_vec(1)
+      skew=-skew
+      R1=eye-cone*skew-R2
+      R1=0.5_dblprec*R1
+   end subroutine spiral_rotations
 
    subroutine find_uv(u,v,mom)
       !
@@ -1431,6 +1616,30 @@ contains
 
          case('nc_eps') ! Perform frequency based spin-correlation sampling
             read(ifile,*,iostat=i_err) diamag_eps
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_powder') ! Powder-average S(q,w) on |Q| shells
+            read(ifile,*,iostat=i_err) diamag_powder
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_ndir') ! Directions per |Q| shell
+            read(ifile,*,iostat=i_err) diamag_ndir
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_dq') ! |Q| shell spacing
+            read(ifile,*,iostat=i_err) diamag_dq
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_nfreq') ! Number of energies in S(q,w)
+            read(ifile,*,iostat=i_err) diamag_nfreq
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_emax') ! Upper energy of S(q,w) (meV)
+            read(ifile,*,iostat=i_err) diamag_emax
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_sigma') ! Gaussian width of each mode (meV)
+            read(ifile,*,iostat=i_err) diamag_sigma
             if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
             !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
             ! END OF LEGACY VARIABLES
