@@ -36,6 +36,8 @@ module diamag
    character(len=1) :: diamag_powder  !< Powder-average S(q,w) on |Q| shells instead of the qpoints list (Y/N)
    integer          :: diamag_ndir    !< Directions per |Q| shell for diamag_powder
    real(dblprec)    :: diamag_dq      !< |Q| shell spacing (sc_qmax units; <=0: supercell grid spacing)
+   real(dblprec)    :: diamag_qmin    !< Smallest |Q| of the shells (<0: sc_qmin)
+   real(dblprec)    :: diamag_qmax    !< Largest |Q| of the shells (<=0: sc_qmax)
    real(dblprec)    :: diamag_emax    !< Upper energy of the S(q,w) mesh in meV (<=0: 1.1 x max eigenvalue)
    real(dblprec)    :: diamag_sigma   !< Gaussian width of each mode in meV (<=0: exp(-0.1 dE^2), sigma=sqrt(5))
    character(len=1) :: diamag_proj    !< Resolve S(q,w) into pairs of projection groups (metatypes) (Y/N)
@@ -67,6 +69,8 @@ contains
       diamag_powder='N'
       diamag_ndir=200
       diamag_dq=0.0_dblprec
+      diamag_qmin=-1.0_dblprec
+      diamag_qmax=-1.0_dblprec
       diamag_emax=-1.0_dblprec
       diamag_sigma=-1.0_dblprec
       diamag_proj='N'
@@ -844,18 +848,24 @@ contains
       integer, intent(out) :: nqd, nshell, ishell0
       real(dblprec), intent(out) :: dq
       integer :: is, k, i_stat
-      real(dblprec) :: qn, z, r, phi, golden
+      real(dblprec) :: qn, z, r, phi, golden, qlo, qhi
 
+      ! |Q| range: diamag_qmin/qmax, else sc_qmin/sc_qmax
+      qlo = diamag_qmin
+      if (qlo<0.0_dblprec) qlo = q_rmin
+      qhi = diamag_qmax
+      if (qhi<=0.0_dblprec) qhi = q_rmax
       dq = diamag_dq
       if (dq<=0.0_dblprec) dq = q_dq_auto
-      if (q_rmax<=0.0_dblprec .or. dq<=0.0_dblprec .or. diamag_ndir<1) then
-         write(*,'(1x,a)') 'ERROR: diamag_powder Y needs sc_qmax > 0, diamag_ndir >= 1 and a positive diamag_dq'
+      if (qhi<=0.0_dblprec .or. dq<=0.0_dblprec .or. diamag_ndir<1) then
+         write(*,'(1x,a)') 'ERROR: diamag_powder Y needs diamag_qmax (or sc_qmax) > 0, diamag_ndir >= 1 and diamag_dq > 0'
          stop
       end if
-      ishell0 = max(1, ceiling(q_rmin/dq-1.0e-9_dblprec))
-      nshell = floor(q_rmax/dq+1.0e-9_dblprec) - ishell0 + 1
+      ishell0 = max(1, ceiling(qlo/dq-1.0e-9_dblprec))
+      nshell = floor(qhi/dq+1.0e-9_dblprec) - ishell0 + 1
       if (nshell<1) then
-         write(*,'(1x,a)') 'ERROR: diamag_powder Y: no |Q| shell between sc_qmin and sc_qmax'
+         write(*,'(1x,a,f10.5,a,f10.5,a,a)') 'ERROR: diamag_powder Y: no |Q| shell with ',qlo,' <= |Q| <= ',qhi, &
+            ' ',trim(q_unit_label)
          stop
       end if
       nqd = nshell*diamag_ndir
@@ -1781,6 +1791,14 @@ contains
 
          case('diamag_ndir') ! Directions per |Q| shell
             read(ifile,*,iostat=i_err) diamag_ndir
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_qmin') ! Smallest |Q| of the powder shells
+            read(ifile,*,iostat=i_err) diamag_qmin
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_qmax') ! Largest |Q| of the powder shells
+            read(ifile,*,iostat=i_err) diamag_qmax
             if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
 
          case('diamag_dq') ! |Q| shell spacing

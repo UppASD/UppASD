@@ -608,7 +608,8 @@ contains
          if (ipass==1) then
             nq=iq
             if (nq==0) then
-               write(*,'(1x,a)') 'ERROR: qpoints R: no commensurate q-vectors in the requested |Q| shell'
+               write(*,'(1x,a,f10.5,a,f10.5,a,a)') 'ERROR: qpoints R: no commensurate q-vectors with ', &
+                  q_rmin,' <= |Q| <= ',q_rmax,' ',trim(q_unit_label)
                stop
             end if
             allocate(q(3,nq),stat=i_stat)

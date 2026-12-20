@@ -261,7 +261,7 @@ At low temperature the magnons are sharp, and the ASD powder spectrum is a set
 of lines from the few commensurate q-vectors of the supercell. Linear spin-wave
 theory is not tied to the supercell: with `diamag_powder Y` the non-collinear
 LSWT of `do_diamag Y` is evaluated on |Q| shells at i·`diamag_dq`
-(`sc_qmin` ≤ |Q| ≤ `sc_qmax`, same units), each with `diamag_ndir` directions on a
+(`diamag_qmin` ≤ |Q| ≤ `diamag_qmax`, by default `sc_qmin`/`sc_qmax`), each with `diamag_ndir` directions on a
 Fibonacci sphere, and S(q,E) is averaged per shell as it is formed. The result,
 T = 0 and positive energies, is written to `ncsqw_powder.<simid>.out` with the
 columns of the ASD powder files. The per-q `ncams`/`ncsqw` files are not written
@@ -271,6 +271,7 @@ in this mode.
 |---|---|---|
 | `diamag_powder` | `N` | `Y`: powder average on \|Q\| shells instead of the `qpoints` list |
 | `diamag_ndir` | 200 | Directions per shell |
+| `diamag_qmin`, `diamag_qmax` | `sc_qmin`, `sc_qmax` | \|Q\| range of the shells (units of `sc_qmax`) |
 | `diamag_dq` | grid spacing | Shell spacing (units of `sc_qmax`) |
 | `diamag_nfreq` | 200 | Number of energies |
 | `diamag_emax` | 1.1 × top of band | Upper energy (meV) |
@@ -298,7 +299,7 @@ ordered (T = 0 or relaxed) configuration for it, e.g. a separate short run. Memo
 ```
 do_diamag     Y
 diamag_powder Y
-sc_qmax       0.5
+diamag_qmax   0.5
 diamag_dq     0.005
 diamag_ndir   400
 diamag_emax   30
