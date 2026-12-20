@@ -249,7 +249,7 @@ implementation:
 \item{\verb|gpu_rng|:} Determines what RNG to use. 
 (0=CURAND Default (default), 1=XORWOW,  2=MRG32K3A, 3=MTGP32)
 \item{\verb|gpu_rng_seed|:} The seed to use for the RNG.
-(if 0 the seed is initialize with \verb|time()| (default))
+(if 0 (default) the value of \verb|tseed| is used; if that is also 0 the seed is initialized with \verb|time()|)
 \end{description}
 
 

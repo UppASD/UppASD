@@ -445,6 +445,10 @@ contains
           cc%m_kt_proj, cc%m_kt_projch, cc%m_kw_proj, cc%m_kw_projch)
 
 
+      ! If no explicit GPU seed is given, use tseed so that GPU runs are
+      ! reproducible in the same way as CPU runs (a seed of 0 would make
+      ! the GPU thermal field generator seed itself from time())
+      if (gpu_rng_seed == 0) gpu_rng_seed = tseed
       call FortranData_setInputData(gpu_mode, gpu_rng, gpu_rng_seed)
 
    end subroutine FortranData_Initiate
