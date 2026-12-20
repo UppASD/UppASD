@@ -638,6 +638,7 @@ contains
       !!!TODO: replace those with actual variables 
       integer :: ene_step = 100
       integer :: ene_buff = 100
+      integer :: nwk   ! Frequencies held in the m_kw arrays passed to the GPU
       !character(len=1)::do_projch_avrg = 'Y'
       !character(len=1)::do_cumu_proj = 'Y'
 
@@ -688,19 +689,23 @@ contains
             allocate(cc%m_kt(3*cc%nser,nq,cc%sc_max_nstep))
             cc%m_kt=0.0_dblprec
             call allocate_deltatcorr(.true.,cc)
-            allocate(cc%m_kw(3*cc%nser,nq,cc%nw))
+            ! With the host FFT (sc_transform F) the spectra are formed from m_kt after
+            ! the run (series_to_spectrum), so only placeholders are passed to the GPU
+            nwk = cc%nw
+            if (cc%sc_transform=='F') nwk = 1
+            allocate(cc%m_kw(3*cc%nser,nq,nwk))
             cc%m_kw=0.0_dblprec
             if(cc%do_proj=='Q'.or.cc%do_proj=='T'.or.cc%do_proj=='Y') then
                allocate(cc%m_kt_proj(3*cc%nser,NT_meta,nq,cc%sc_max_nstep))
                cc%m_kt_proj=0.0_dblprec
-               allocate(cc%m_kw_proj(3*cc%nser,NT_meta,nq,cc%nw))
+               allocate(cc%m_kw_proj(3*cc%nser,NT_meta,nq,nwk))
                cc%m_kw_proj=0.0_dblprec
             end if
 
             if(cc%do_projch=='Q'.or.cc%do_projch=='T'.or.cc%do_projch=='Y') then
                allocate(cc%m_kt_projch(3*cc%nser,Nchmax,nq,cc%sc_max_nstep))
                cc%m_kt_projch=0.0_dblprec
-               allocate(cc%m_kw_projch(3*cc%nser,Nchmax,nq,cc%nw))
+               allocate(cc%m_kw_projch(3*cc%nser,Nchmax,nq,nwk))
                cc%m_kw_projch=0.0_dblprec
             end if
 

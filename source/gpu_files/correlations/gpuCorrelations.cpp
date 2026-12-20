@@ -40,7 +40,9 @@ bool sameExtents(const Tensor<TA, dim>& a, const GpuTensor<TB, dim>& b) {
 template <index_t dim>
 void copy_to_fortran(const Tensor<cpu_complex, dim>& source,
                      fortran_complex* destination) {
-    if (destination == nullptr) return;
+    // Nothing to do when the host tensor aliases the Fortran buffer
+    if (destination == nullptr ||
+        static_cast<const void*>(source.data()) == static_cast<const void*>(destination)) return;
 
     for (index_t i = 0; i < source.size(); ++i) {
         destination[i] = fortran_complex(source[i].real(), source[i].imag());
