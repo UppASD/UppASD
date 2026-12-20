@@ -38,6 +38,10 @@ module diamag
    real(dblprec)    :: diamag_dq      !< |Q| shell spacing (sc_qmax units; <=0: supercell grid spacing)
    real(dblprec)    :: diamag_emax    !< Upper energy of the S(q,w) mesh in meV (<=0: 1.1 x max eigenvalue)
    real(dblprec)    :: diamag_sigma   !< Gaussian width of each mode in meV (<=0: exp(-0.1 dE^2), sigma=sqrt(5))
+   character(len=1) :: diamag_proj    !< Resolve S(q,w) into pairs of projection groups (metatypes) (Y/N)
+   integer :: nproj                   !< Number of projection groups (NT_meta)
+   integer, dimension(:), allocatable :: proj_grp   !< Group of each row 1..2NA of the boson Hamiltonian
+   complex(dblprec), dimension(:,:,:,:,:,:), allocatable :: S_proj !< Mode weights per group pair (2NA,3,3,nproj,nproj,nq_ext)
 
    !
 
@@ -65,6 +69,7 @@ contains
       diamag_dq=0.0_dblprec
       diamag_emax=-1.0_dblprec
       diamag_sigma=-1.0_dblprec
+      diamag_proj='N'
       !diamag_eps=-1.0_dblprec
       !diamag_qvect=0.0_dblprec
       !diamag_nvect(1:2)=0.0_dblprec;diamag_nvect(3)=1.0_dblprec
@@ -140,6 +145,7 @@ contains
       allocate(S_prime(hdim,hdim,3,3,nq_ext),stat=i_stat)
       call memocc(i_stat,product(shape(S_prime))*kind(S_prime),'S_prime','setup_tensor_hamiltonian')
       S_prime=0.0_dblprec
+      if (diamag_proj=='Y') call setup_projection(NA,nq_ext)
       !
       allocate(A_k(NA,NA),stat=i_stat)
       call memocc(i_stat,product(shape(A_k))*kind(A_k),'A_k','setup_tensor_hamiltonian')
@@ -281,6 +287,7 @@ contains
          call diamag_powder_write(NA,nqd,nq_ext,diamag_nfreq,qd,nc_eval_q,S_prime,simid,diamag_nvect, &
             nshell,ishell0,dqs)
       else
+         if (allocated(S_proj)) call diamag_sqw_proj(NA,nqd,nq_ext,diamag_nfreq,qd,nc_eval_q,simid,diamag_nvect)
          ncams_file = 'ncams.'//trim(simid)//'.out'
          tcmfa=0.0_dblprec
          tcrpa=0.0_dblprec
@@ -315,6 +322,12 @@ contains
       i_all=-product(shape(qd))*kind(qd)
       deallocate(qd,stat=i_stat)
       call memocc(i_stat,i_all,'qd','setup_tensor_hamiltonian')
+      if (allocated(S_proj)) then
+         i_all=-product(shape(S_proj))*kind(S_proj)
+         deallocate(S_proj,stat=i_stat)
+         call memocc(i_stat,i_all,'S_proj','setup_tensor_hamiltonian')
+         deallocate(proj_grp)
+      end if
 
       i_all=-product(shape(magham))*kind(magham)
       deallocate(magham,stat=i_stat)
@@ -546,6 +559,9 @@ contains
          call zgemv('N',hdim,hdim,cone,T_mat,hdim,eig_vec(1:hdim,ia),1,cone,x_mat(1:hdim,ia),1)
       end do
       !x_mat=T_mat
+
+      ! Mode weights per pair of projection groups, from the untransformed S'
+      if (allocated(S_proj)) call project_modes(hdim,T_mat,S_prime(:,:,:,:,iq),S_proj(:,:,:,:,:,iq))
 
       do alfa=1,3
          do beta=1,3
@@ -861,7 +877,105 @@ contains
    end subroutine powder_qset
 
    !---------------------------------------------------------------------------------
+   !> @brief Projection groups for diamag_proj: the metatype of each basis site
+   !---------------------------------------------------------------------------------
+   subroutine setup_projection(NA,nq_ext)
+      use MetaTypes, only : atype_meta, NT_meta
+      implicit none
+      integer, intent(in) :: NA, nq_ext
+      integer :: r, i_stat
+      nproj = NT_meta
+      allocate(proj_grp(2*NA))
+      do r=1,2*NA
+         proj_grp(r) = atype_meta(mod(r-1,NA)+1)
+      end do
+      allocate(S_proj(2*NA,3,3,nproj,nproj,nq_ext),stat=i_stat)
+      call memocc(i_stat,product(shape(S_proj))*kind(S_proj),'S_proj','setup_projection')
+      S_proj = 0.0_dblprec
+      write(*,'(1x,a,i3,a)') 'LSWT projections on ',nproj,' metatype groups'
+   end subroutine setup_projection
+
+   !---------------------------------------------------------------------------------
+   !> @brief Mode weights of the group pairs (A,B): diag(T^+ P_A S' P_B T)
+   !> @details P_A keeps the rows (sites) of group A. Summed over all pairs this is
+   !> the diagonal of T^+ S' T used for the total S(q,w).
+   !---------------------------------------------------------------------------------
+   subroutine project_modes(hdim,T_mat,Sp,Sw)
+      implicit none
+      integer, intent(in) :: hdim
+      complex(dblprec), dimension(hdim,hdim), intent(in) :: T_mat
+      complex(dblprec), dimension(hdim,hdim,3,3), intent(in) :: Sp
+      complex(dblprec), dimension(hdim,3,3,nproj,nproj), intent(out) :: Sw
+      complex(dblprec), dimension(hdim,hdim) :: TB, X
+      integer :: ga, gb, a, b, r, n
+
+      Sw = 0.0_dblprec
+      do gb=1,nproj
+         TB = T_mat
+         do r=1,hdim
+            if (proj_grp(r)/=gb) TB(r,:) = 0.0_dblprec
+         end do
+         do b=1,3
+            do a=1,3
+               X = matmul(Sp(:,:,a,b),TB)
+               do n=1,hdim
+                  do r=1,hdim
+                     ga = proj_grp(r)
+                     Sw(n,a,b,ga,gb) = Sw(n,a,b,ga,gb) + conjg(T_mat(r,n))*X(r,n)
+                  end do
+               end do
+            end do
+         end do
+      end do
+   end subroutine project_modes
+
+   !> LSWT S^ab at energy e from the positive-mode weights w(ia,a,b,s) and energies
+   !> ev(ia,s) of q (s=0), q+Q (s=1) and q-Q (s=2), combined as in diamag_sqw
+   function lswt_tensor(NA,w,ev,e,gcoef,R1,R2) result(sw)
+      implicit none
+      integer, intent(in) :: NA
+      complex(dblprec), dimension(NA,3,3,0:2), intent(in) :: w
+      real(dblprec), dimension(NA,0:2), intent(in) :: ev
+      real(dblprec), intent(in) :: e, gcoef
+      complex(dblprec), dimension(3,3), intent(in) :: R1, R2
+      complex(dblprec), dimension(3,3) :: sw
+      complex(dblprec), dimension(3,3,0:2) :: sp
+      integer :: s3, ia
+      sp = 0.0_dblprec
+      do s3=0,2
+         do ia=1,NA
+            sp(:,:,s3) = sp(:,:,s3) + w(ia,:,:,s3)*exp(-gcoef*(e-ev(ia,s3))**2)
+         end do
+      end do
+      sw = matmul(sp(:,:,0),R2) + matmul(sp(:,:,1),R1) + matmul(sp(:,:,2),conjg(R1))
+   end function lswt_tensor
+
+   !> Mode weights and energies of channel ich at q-index iq for lswt_tensor:
+   !> ich=0 is the total, ich=(A-1)*nproj+B the group pair (A,B)
+   subroutine channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, iq, ich
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in) :: S_prime
+      complex(dblprec), dimension(NA,3,3,0:2), intent(out) :: w
+      real(dblprec), dimension(NA,0:2), intent(out) :: ev
+      integer :: s3, ia, kq
+      do s3=0,2
+         kq = iq+s3*nq
+         ev(:,s3) = nc_eval_q(1:NA,kq)
+         do ia=1,NA
+            if (ich==0) then
+               w(ia,:,:,s3) = S_prime(ia,ia,:,:,kq)
+            else
+               w(ia,:,:,s3) = S_proj(ia,:,:,(ich-1)/nproj+1,mod(ich-1,nproj)+1,kq)
+            end if
+         end do
+      end do
+   end subroutine channel_weights
+
+   !---------------------------------------------------------------------------------
    !> @brief Powder-averaged LSWT S(|Q|,E), written to ncsqw_powder.simid.out
+   !> (and ncsqw_proj_powder.A.B.simid.out with diamag_proj)
    !> @details S(q,E) is formed for each q as in diamag_sqw and reduced at once, so the
    !> (3,3,nw,nq) array is never stored. Columns follow the ASD powder files:
    !> |Q|, E, n_q, S_xx, S_yy, S_zz, Tr S, S_perp = sum_ab (delta_ab - Qa Qb) Re S^ab.
@@ -877,23 +991,26 @@ contains
       real(dblprec), dimension(3), intent(in) :: n_vec
       real(dblprec), intent(in) :: dq
 
-      integer :: is, k, iq, iw, ia, a, b, s3, kq, ndir
+      integer :: is, k, iq, iw, a, b, ndir, nch, ich
       real(dblprec) :: gcoef
       real(dblprec), dimension(0:nw) :: hbarw
       real(dblprec), dimension(3) :: qhat
       real(dblprec), dimension(3,3) :: pf, sre
-      complex(dblprec), dimension(3,3) :: R1, R2, sw
-      complex(dblprec), dimension(3,3,0:2) :: sp
-      real(dblprec), dimension(:,:,:), allocatable :: sbin
+      complex(dblprec), dimension(3,3) :: R1, R2
+      complex(dblprec), dimension(NA,3,3,0:2) :: w
+      real(dblprec), dimension(NA,0:2) :: ev
+      real(dblprec), dimension(:,:,:,:), allocatable :: sbin
       character(len=64) :: filn
 
       ndir = nq/nshell
+      nch = 0
+      if (allocated(S_proj)) nch = nproj*nproj
       call energy_mesh(nw,maxval(nc_eval_q),hbarw,gcoef)
       call spiral_rotations(n_vec,R1,R2)
-      allocate(sbin(5,nshell,0:nw))
+      allocate(sbin(5,nshell,0:nw,0:nch))
       sbin = 0.0_dblprec
 
-      !$omp parallel do default(shared) private(is,k,iq,iw,ia,a,b,s3,kq,qhat,pf,sre,sw,sp) schedule(dynamic)
+      !$omp parallel do default(shared) private(is,k,iq,iw,a,b,ich,qhat,pf,sre,w,ev) schedule(dynamic)
       do is=1,nshell
          do k=1,ndir
             iq = (is-1)*ndir+k
@@ -904,43 +1021,83 @@ contains
                end do
                pf(b,b) = pf(b,b)+1.0_dblprec
             end do
-            do iw=0,nw
-               ! q, q+Q and q-Q of the (spiral) rotating frame, as in diamag_sqw
-               sp = 0.0_dblprec
-               do s3=0,2
-                  kq = iq+s3*nq
-                  do ia=1,NA
-                     sp(:,:,s3) = sp(:,:,s3) + S_prime(ia,ia,:,:,kq)*exp(-gcoef*(hbarw(iw)-nc_eval_q(ia,kq))**2)
-                  end do
+            do ich=0,nch
+               call channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+               do iw=0,nw
+                  sre = real(lswt_tensor(NA,w,ev,hbarw(iw),gcoef,R1,R2),dblprec)
+                  sbin(1,is,iw,ich) = sbin(1,is,iw,ich) + sre(1,1)
+                  sbin(2,is,iw,ich) = sbin(2,is,iw,ich) + sre(2,2)
+                  sbin(3,is,iw,ich) = sbin(3,is,iw,ich) + sre(3,3)
+                  sbin(4,is,iw,ich) = sbin(4,is,iw,ich) + sre(1,1)+sre(2,2)+sre(3,3)
+                  sbin(5,is,iw,ich) = sbin(5,is,iw,ich) + sum(pf*sre)
                end do
-               sw = matmul(sp(:,:,0),R2) + matmul(sp(:,:,1),R1) + matmul(sp(:,:,2),conjg(R1))
-               sre = real(sw,dblprec)
-               sbin(1,is,iw) = sbin(1,is,iw) + sre(1,1)
-               sbin(2,is,iw) = sbin(2,is,iw) + sre(2,2)
-               sbin(3,is,iw) = sbin(3,is,iw) + sre(3,3)
-               sbin(4,is,iw) = sbin(4,is,iw) + sre(1,1)+sre(2,2)+sre(3,3)
-               sbin(5,is,iw) = sbin(5,is,iw) + sum(pf*sre)
             end do
          end do
       end do
       !$omp end parallel do
       sbin = sbin/ndir
 
-      write (filn,'(''ncsqw_powder.'',a,''.out'')') trim(simid)
-      open(ofileno, file=filn, status='replace')
-      write(ofileno,'(a,a,a,es14.6,a,i0)') '# LSWT powder average (T=0). |Q| unit: ',trim(q_unit_label), &
-         '  shell spacing: ',dq,'  directions per shell: ',ndir
-      write(ofileno,'(a)') '#      |Q|          E(meV)     n_q           S_xx            S_yy            S_zz'// &
-         '           Tr(S)          S_perp'
-      do is=1,nshell
-         do iw=0,nw
-            write(ofileno,'(f12.6,2x,f12.6,2x,i7,2x,5es17.8e3)') (ishell0+is-1)*dq, hbarw(iw), ndir, sbin(:,is,iw)
+      do ich=0,nch
+         if (ich==0) then
+            write (filn,'(''ncsqw_powder.'',a,''.out'')') trim(simid)
+         else
+            write (filn,'(''ncsqw_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') (ich-1)/nproj+1,mod(ich-1,nproj)+1,trim(simid)
+         end if
+         open(ofileno, file=filn, status='replace')
+         write(ofileno,'(a,a,a,es14.6,a,i0)') '# LSWT powder average (T=0). |Q| unit: ',trim(q_unit_label), &
+            '  shell spacing: ',dq,'  directions per shell: ',ndir
+         write(ofileno,'(a)') '#      |Q|          E(meV)     n_q           S_xx            S_yy            S_zz'// &
+            '           Tr(S)          S_perp'
+         do is=1,nshell
+            do iw=0,nw
+               write(ofileno,'(f12.6,2x,f12.6,2x,i7,2x,5es17.8e3)') (ishell0+is-1)*dq, hbarw(iw), ndir, sbin(:,is,iw,ich)
+            end do
+            write(ofileno,*)
          end do
-         write(ofileno,*)
+         close(ofileno)
       end do
-      close(ofileno)
       deallocate(sbin)
    end subroutine diamag_powder_write
+
+   !---------------------------------------------------------------------------------
+   !> @brief Per-q LSWT S(q,E) of each group pair, ncsqw_proj.A.B.simid.out
+   !> @details Same layout as ncsqw.simid.out (real part of the tensor, column-major);
+   !> the pairs sum to the total.
+   !---------------------------------------------------------------------------------
+   subroutine diamag_sqw_proj(NA,nq,nq_ext,nw,q,nc_eval_q,simid,n_vec)
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, nw
+      real(dblprec), dimension(3,nq), intent(in) :: q
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      character(len=8), intent(in) :: simid
+      real(dblprec), dimension(3), intent(in) :: n_vec
+
+      integer :: iq, iw, ga, gb, ich
+      real(dblprec) :: gcoef
+      real(dblprec), dimension(0:nw) :: hbarw
+      complex(dblprec), dimension(3,3) :: R1, R2
+      complex(dblprec), dimension(NA,3,3,0:2) :: w
+      real(dblprec), dimension(NA,0:2) :: ev
+      character(len=64) :: filn
+
+      call energy_mesh(nw,maxval(nc_eval_q),hbarw,gcoef)
+      call spiral_rotations(n_vec,R1,R2)
+      do ga=1,nproj
+         do gb=1,nproj
+            ich = (ga-1)*nproj+gb
+            write (filn,'(''ncsqw_proj.'',i0,''.'',i0,''.'',a,''.out'')') ga,gb,trim(simid)
+            open(ofileno, file=filn, status='replace')
+            do iq=1,nq
+               call channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+               do iw=1,nw
+                  write(ofileno,'(i7,3f10.6,2x,i7,2x,9es17.8e3)') iq, q(:,iq), iw, &
+                     real(lswt_tensor(NA,w,ev,hbarw(iw),gcoef,R1,R2),dblprec)
+               end do
+            end do
+            close(ofileno)
+         end do
+      end do
+   end subroutine diamag_sqw_proj
 
    !> Energy mesh hbarw(0:nw) (meV) and Gaussian coefficient exp(-gcoef dE^2) of the modes
    subroutine energy_mesh(nw,eig_max,hbarw,gcoef)
@@ -1640,6 +1797,10 @@ contains
 
          case('diamag_sigma') ! Gaussian width of each mode (meV)
             read(ifile,*,iostat=i_err) diamag_sigma
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_proj') ! Resolve S(q,w) into metatype pairs
+            read(ifile,*,iostat=i_err) diamag_proj
             if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
             !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
             ! END OF LEGACY VARIABLES

@@ -275,12 +275,25 @@ in this mode.
 | `diamag_nfreq` | 200 | Number of energies |
 | `diamag_emax` | 1.1 × top of band | Upper energy (meV) |
 | `diamag_sigma` | √5 ≈ 2.24 | Gaussian width σ of each mode (meV) |
+| `diamag_proj` | `N` | `Y`: also resolve S(q,E) into pairs of metatype groups |
 
-The last three also apply to the per-q `ncsqw` output. LSWT expands around
+With `diamag_proj Y` each mode weight is split over the pairs (A, B) of
+projection groups, diag(T†P_A S′ P_B T), where P_A keeps the sites of group A
+(the metatypes, so `metatype 3` with `metatypefile` sets the groups; by default
+the atom types). The pairs sum to the total; A ≠ B terms are interference
+terms and can be negative, and (A,B) and (B,A) are equal in the powder files.
+Files: `ncsqw_proj.A.B.<simid>.out` (per q, layout of `ncsqw`) and
+`ncsqw_proj_powder.A.B.<simid>.out` (powder). As for the ASD projections,
+type-dependent form factors can be applied afterwards,
+I(Q,E) ∝ Σ_AB F_A(Q) F_B(Q) S⊥,AB(Q,E).
+
+`diamag_nfreq`, `diamag_emax` and `diamag_sigma` also apply to the per-q
+`ncsqw` output. LSWT expands around
 the moments of the first cell at the start of the measurement phase, so use an
 ordered (T = 0 or relaxed) configuration for it, e.g. a separate short run. Memory grows as
 6·nq·(2·NA)²·9 complex numbers, with nq = shells × directions; for NA = 6 and
-40 000 q-vectors this is about 5 GB. Example for the ASD powder figure above:
+40 000 q-vectors this is about 5 GB, plus 6·nq·2·NA·9·nproj² for
+`diamag_proj` (about 1.7 GB more for two groups). Example for the ASD powder figure above:
 
 ```
 do_diamag     Y
