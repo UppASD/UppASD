@@ -293,14 +293,84 @@ contains
    subroutine transform_from_kt(cc)
       implicit none
       type(corr_t), intent(inout) :: cc
-      if (cc%sc_transform/='F') return
-      if (allocated(cc%m_kt) .and. allocated(cc%m_kw)) &
-         call corr_transform(size(cc%m_kt,1),cc,cc%m_kt,cc%m_kw)
-      if (allocated(cc%m_kt_proj) .and. allocated(cc%m_kw_proj)) &
-         call corr_transform(size(cc%m_kt_proj,1)*size(cc%m_kt_proj,2),cc,cc%m_kt_proj,cc%m_kw_proj)
-      if (allocated(cc%m_kt_projch) .and. allocated(cc%m_kw_projch)) &
-         call corr_transform(size(cc%m_kt_projch,1)*size(cc%m_kt_projch,2),cc,cc%m_kt_projch,cc%m_kw_projch)
+      if (cc%sc_transform=='F') call series_to_spectrum(cc)
    end subroutine transform_from_kt
+
+   !---------------------------------------------------------------------------------
+   !> @brief S(q,t) -> S(q,w) for the total and projected series of cc
+   !> @details If S(q,t) is not read afterwards and the FFT is used, each series is
+   !> transformed in place and its storage becomes the spectrum, so a series and its
+   !> spectrum never coexist. The spectrum then keeps the sc_max_nstep >= nw columns
+   !> of the series; only 1:nw are used. Otherwise the spectrum is allocated next to
+   !> the series.
+   !---------------------------------------------------------------------------------
+   subroutine series_to_spectrum(cc)
+      implicit none
+      type(corr_t), intent(inout) :: cc
+      integer :: t, nt, i_stat, i_all
+      logical :: inplace
+      real(dblprec), dimension(:), allocatable :: win
+
+      nt = cc%sc_max_nstep
+      inplace = cc%sc_transform=='F' .and. .not.cc%keep_series .and. cc%nw<=nt
+      if (inplace) inplace = uniform_mesh(cc)
+      allocate(win(nt))
+      do t=1,nt
+         win(t)=sc_window_fac(sc_window_fun,t,nt)
+      end do
+
+      if (allocated(cc%m_kt)) then
+         if (allocated(cc%m_kw)) then
+            i_all=-product(shape(cc%m_kw))*kind(cc%m_kw)
+            deallocate(cc%m_kw,stat=i_stat)
+            call memocc(i_stat,i_all,'cc%m_kw','series_to_spectrum')
+         end if
+         if (inplace) then
+            call fft_time_transform_inplace(size(cc%m_kt,1)*nq,cc%nw,nt,win,cc%m_kt)
+            call move_alloc(cc%m_kt,cc%m_kw)
+         else
+            allocate(cc%m_kw(size(cc%m_kt,1),nq,cc%nw),stat=i_stat)
+            call memocc(i_stat,product(shape(cc%m_kw))*kind(cc%m_kw),'cc%m_kw','series_to_spectrum')
+            cc%m_kw=0.0_dblprec
+            call corr_transform(size(cc%m_kt,1),cc,cc%m_kt,cc%m_kw)
+         end if
+      end if
+
+      if (allocated(cc%m_kt_proj) .and. (cc%do_proj=='Q'.or.cc%do_proj=='Y')) then
+         if (allocated(cc%m_kw_proj)) then
+            i_all=-product(shape(cc%m_kw_proj))*kind(cc%m_kw_proj)
+            deallocate(cc%m_kw_proj,stat=i_stat)
+            call memocc(i_stat,i_all,'cc%m_kw_proj','series_to_spectrum')
+         end if
+         if (inplace) then
+            call fft_time_transform_inplace(size(cc%m_kt_proj,1)*size(cc%m_kt_proj,2)*nq,cc%nw,nt,win,cc%m_kt_proj)
+            call move_alloc(cc%m_kt_proj,cc%m_kw_proj)
+         else
+            allocate(cc%m_kw_proj(size(cc%m_kt_proj,1),size(cc%m_kt_proj,2),nq,cc%nw),stat=i_stat)
+            call memocc(i_stat,product(shape(cc%m_kw_proj))*kind(cc%m_kw_proj),'cc%m_kw_proj','series_to_spectrum')
+            cc%m_kw_proj=0.0_dblprec
+            call corr_transform(size(cc%m_kt_proj,1)*size(cc%m_kt_proj,2),cc,cc%m_kt_proj,cc%m_kw_proj)
+         end if
+      end if
+
+      if (allocated(cc%m_kt_projch) .and. (cc%do_projch=='Q'.or.cc%do_projch=='Y')) then
+         if (allocated(cc%m_kw_projch)) then
+            i_all=-product(shape(cc%m_kw_projch))*kind(cc%m_kw_projch)
+            deallocate(cc%m_kw_projch,stat=i_stat)
+            call memocc(i_stat,i_all,'cc%m_kw_projch','series_to_spectrum')
+         end if
+         if (inplace) then
+            call fft_time_transform_inplace(size(cc%m_kt_projch,1)*size(cc%m_kt_projch,2)*nq,cc%nw,nt,win,cc%m_kt_projch)
+            call move_alloc(cc%m_kt_projch,cc%m_kw_projch)
+         else
+            allocate(cc%m_kw_projch(size(cc%m_kt_projch,1),size(cc%m_kt_projch,2),nq,cc%nw),stat=i_stat)
+            call memocc(i_stat,product(shape(cc%m_kw_projch))*kind(cc%m_kw_projch),'cc%m_kw_projch','series_to_spectrum')
+            cc%m_kw_projch=0.0_dblprec
+            call corr_transform(size(cc%m_kt_projch,1)*size(cc%m_kt_projch,2),cc,cc%m_kt_projch,cc%m_kw_projch)
+         end if
+      end if
+      deallocate(win)
+   end subroutine series_to_spectrum
 
    !---------------------------------------------------------------------------------
    !> @brief Accumulate Re m_l^a(q) conjg(m_l^b(q)) of every ensemble l for the total
@@ -507,10 +577,6 @@ subroutine calc_gkw(NT, Nchmax, cc)
          !print *,'-------------------------------------------------------------', label
 
 
-         allocate(cc%m_kw(3*cc%nser,nq,cc%nw),stat=i_stat)
-         call memocc(i_stat,product(shape(cc%m_kw))*kind(cc%m_kw),'cc%m_kw','calc_gkw')
-         cc%m_kw=0.0_dblprec
-
          if(.not.allocated(cc%m_kt)) then
             allocate(cc%m_kt(3*cc%nser,nq,cc%sc_max_nstep),stat=i_stat)
             call memocc(i_stat,product(shape(cc%m_kt))*kind(cc%m_kt),'cc%m_kt','calc_gkw')
@@ -532,38 +598,10 @@ subroutine calc_gkw(NT, Nchmax, cc)
          end do
 
          call calc_sqt_conv(3*cc%nser,cc,cc%dt,cc%m_kt)
+         if(cc%do_proj=='Q'.or.cc%do_proj=='Y') call calc_sqt_conv(3*cc%nser*nt,cc,cc%dt,cc%m_kt_proj)
+         if(cc%do_projch=='Q'.or.cc%do_projch=='Y') call calc_sqt_conv(3*cc%nser*Nchmax,cc,cc%dt,cc%m_kt_projch)
 
-         cc%m_kw=0.0_dblprec
-         call corr_transform(3*cc%nser,cc,cc%m_kt,cc%m_kw)
-
-
-         if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
-
-            ! Allocate arrays
-            allocate(cc%m_kw_proj(3*cc%nser,nt,nq,cc%nw),stat=i_stat)
-            call memocc(i_stat,product(shape(cc%m_kw_proj))*kind(cc%m_kw_proj),'cc%m_kw_proj','calc_gkw')
-            cc%m_kw_proj=0.0_dblprec
-
-
-            call calc_sqt_conv(3*cc%nser*nt,cc,cc%dt,cc%m_kt_proj)
-
-            call corr_transform(3*cc%nser*nt,cc,cc%m_kt_proj,cc%m_kw_proj)
-
-
-         end if
-
-         if(cc%do_projch=='Q'.or.cc%do_projch=='Y') then
-
-            ! Allocate arrays
-            allocate(cc%m_kw_projch(3*cc%nser,Nchmax,nq,cc%nw),stat=i_stat)
-            call memocc(i_stat,product(shape(cc%m_kw_projch))*kind(cc%m_kw_projch),'cc%m_kw_projch','calc_gkw')
-            cc%m_kw_projch=0.0_dblprec
-
-            call calc_sqt_conv(3*cc%nser*Nchmax,cc,cc%dt,cc%m_kt_projch)
-
-            call corr_transform(3*cc%nser*Nchmax,cc,cc%m_kt_projch,cc%m_kw_projch)
-
-         end if
+         call series_to_spectrum(cc)
 
          ! Remove the sampling-filter droop, then apply the optional resolution convolutions
          call filter_correct(cc)

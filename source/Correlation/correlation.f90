@@ -145,6 +145,8 @@ contains
          else if (flag==2) then
 
             if (cc%sc_tidx > 0) then
+               ! S(q,t) output reads the series after the transform
+               cc%keep_series = (do_cc=='Y'.or.do_cc=='T')
                call calc_gkt(Natom, Mensemble,NT,atype,Nchmax,achtype, cc, coord, idata, gkt_flag)
 
                if(do_cc=='Q'.or.do_cc=='Y')  then
