@@ -316,6 +316,30 @@ it only needs to be about 2.5× the highest energy written. For example, with
 `sc_step 276`, `sc_nstep 3000`. Add `sc_transform F`, `sc_ensemble I` with
 several ensembles, `qpoints R` with `sc_qhalf Y`, and `do_sc_powder O`.
 
+### Comparing with QENS (`tools/qens_compare.py`)
+
+The script reads one or more powder files (or the projected files combined
+with ⟨j₀⟩ form factors per group), rebins them onto common |Q| bins weighted by
+`n_q`, applies detailed balance (`--temp`) and the instrumental Gaussian
+resolution (`--res-fwhm`), and fits I(Q)·[Lorentzian(Γ) ⊗ resolution] +
+background per bin above the elastic line (`--mask`, default the resolution
+FWHM). The sampling window of the simulation (about 1.44·ΔE FWHM for Hann) is
+added to the resolution when the simulation is fitted. Experimental grids
+(`Q E I [dI]` columns) are processed the same way. Output: a table of Γ(Q)
+(HWHM) and I(Q) at the weighted mean |Q| of each bin with Γ = A·Q^z fits,
+maps (E horizontal, Q vertical) and a Γ(Q) plot.
+
+```
+python tools/qens_compare.py --sim T1.1/sqw_powder.FeMnPSi0.out T1.25/sqw_powder.FeMnPSi0.out \
+   --label "1.1 Tc" "1.25 Tc" --temp 401 456 --exp exp_401K.dat exp_456K.dat \
+   --qbins 0.5 2.0 0.1 --emax 2.0 --res-fwhm 0.1 --out qens
+```
+
+The cost of a QENS run is set by the sampled time h/ΔE: the number of steps
+is h/(ΔE·Δt), whatever the split between `sc_step` and `sc_nstep`. Match ΔE to
+the instrument (a few times finer than its resolution) and use the largest
+stable time step.
+
 ### Projection groups (metatype 3)
 
 `do_sc_proj` projects on metatypes. `metatype 0` (default) uses the atom types
