@@ -240,8 +240,58 @@ covers the written range.
 
 **`sc_powder_nmax` (shell subsampling).** Keeps a uniform random subset of
 each over-full |Q| bin (±q pairs together, q = 0 always), using a local
-generator seeded by `sc_qseed`. Unbiased for the shell average; it trades
-noise for cost in a predictable way.
+generator seeded by `sc_qseed`. The cap is per bin, not a total: the number of
+q-vectors kept is Σ_bins min(n_bin, nmax), halved in the listing by
+`sc_qhalf`. Unbiased for the shell average; it trades noise for cost in a
+predictable way.
+
+**Host memory.** One complex (3·nser, nq, nw) array is
+U = 48·nser·nq·nw bytes; projections hold nproj (nproj² for the pair outputs)
+such arrays. Without S(q,t) output (`do_sc Q`) and with `sc_transform F`, each
+series is transformed in place, so S(q,t) and S(q,ω) never coexist, and the
+projected pairs are formed one at a time. The host peak is then about
+(1 + nproj)·U during the run plus U for the output, instead of
+2(1 + nproj)·U plus (1 + nproj²)·U. On the GPU path the host views alias
+the Fortran arrays (no pinned copies), and with `sc_transform F` the spectra
+are not allocated until the run ends.
+
+### LSWT powder spectra (`do_diamag Y`, `diamag_powder Y`)
+
+At low temperature the magnons are sharp, and the ASD powder spectrum is a set
+of lines from the few commensurate q-vectors of the supercell. Linear spin-wave
+theory is not tied to the supercell: with `diamag_powder Y` the non-collinear
+LSWT of `do_diamag Y` is evaluated on |Q| shells at i·`diamag_dq`
+(`sc_qmin` ≤ |Q| ≤ `sc_qmax`, same units), each with `diamag_ndir` directions on a
+Fibonacci sphere, and S(q,E) is averaged per shell as it is formed. The result,
+T = 0 and positive energies, is written to `ncsqw_powder.<simid>.out` with the
+columns of the ASD powder files. The per-q `ncams`/`ncsqw` files are not written
+in this mode.
+
+| Keyword | Default | Meaning |
+|---|---|---|
+| `diamag_powder` | `N` | `Y`: powder average on \|Q\| shells instead of the `qpoints` list |
+| `diamag_ndir` | 200 | Directions per shell |
+| `diamag_dq` | grid spacing | Shell spacing (units of `sc_qmax`) |
+| `diamag_nfreq` | 200 | Number of energies |
+| `diamag_emax` | 1.1 × top of band | Upper energy (meV) |
+| `diamag_sigma` | √5 ≈ 2.24 | Gaussian width σ of each mode (meV) |
+
+The last three also apply to the per-q `ncsqw` output. LSWT expands around
+the moments of the first cell at the start of the measurement phase, so use an
+ordered (T = 0 or relaxed) configuration for it, e.g. a separate short run. Memory grows as
+6·nq·(2·NA)²·9 complex numbers, with nq = shells × directions; for NA = 6 and
+40 000 q-vectors this is about 5 GB. Example for the ASD powder figure above:
+
+```
+do_diamag     Y
+diamag_powder Y
+sc_qmax       0.5
+diamag_dq     0.005
+diamag_ndir   400
+diamag_emax   30
+diamag_nfreq  600
+diamag_sigma  0.1
+```
 
 ### Choosing the sampling for quasi-elastic scattering
 
@@ -284,10 +334,9 @@ still project on the atom types.
 
 1. **Device FFT.** `sc_transform F` runs on the host. A batched cuFFT/hipFFT
    on the device would need the full series on the device.
-2. **Host memory for large meshes.** The full m_kt (3·nq·sc_max_nstep) is
-   still kept on the host: on the CPU for the final transform, and on the GPU
-   path only for `sqt` output. Skip it on the GPU when `do_sc Q` (no S(q,t)
-   output). On the CPU, accumulate S(q,ω) on the fly as the GPU does.
+2. **Host memory for large meshes.** The series m_kt (3·nq·sc_max_nstep) is
+   still kept on the host for the final transform. Restricting the stored
+   spectrum to the written frequencies would reduce it further.
 3. **GPU projected kernel efficiency.** `GPUSqProjSum` loops over all atoms
    once per projection type (nproj-fold redundant work). All types can be
    accumulated in one pass.
