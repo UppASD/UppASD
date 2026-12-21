@@ -160,7 +160,7 @@ contains
       endif
 
       if (do_autocorr=='Y') then
-         if ( mod(sstep-1,ac_step)==0.or.any(spinwaitt==sstep-1)) then
+         if (ac_sample_now(mstep,sstep)) then
             call buffer_autocorr(Natom,Mensemble,do_autocorr,mstep,nspinwait,spinwait,emom,&
                emomM,bcount_ac,delta_t,real_time_measure)
             if (bcount_ac==ac_buff) then
@@ -239,7 +239,8 @@ contains
          bcount_avrg=1
       endif
       if (do_autocorr=='Y') then
-         bcount_ac=bcount_ac+1
+         ! bcount_ac points to the next free slot: print only the filled ones
+         bcount_ac=bcount_ac-1
          call prn_autocorr(Natom, simid, do_autocorr, nspinwait, real_time_measure)
          bcount_ac=1
       end if
@@ -269,6 +270,8 @@ contains
       ac_step        = 100
       ac_buff        = 10
       do_autocorr    = 'N'
+      ac_logsamp     = 'N'
+      ac_logpts      = 10
       twfile         = 'twfile'
 
    end subroutine avrg_init

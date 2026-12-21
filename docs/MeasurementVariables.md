@@ -113,6 +113,10 @@ A listing of variables used for measurement of physical observables in UppASD. S
    ! Printing definitions
    integer :: ac_step !< Interval for sampling average magnetization
    integer :: ac_buff !< Buffer size for average magnetization
+   character(len=1) :: ac_logsamp !< Sample at log-spaced lags t-t_w for each waiting time (Y/N, default N)
+   integer :: ac_logpts   !< Lag points per decade when ac_logsamp=Y (default 10)
+   integer :: ac_nsamp    !< Number of sampling steps (ac_logsamp=Y)
+   integer, dimension(:), allocatable :: ac_tsamp !< Sorted union over t_w of t_w+tau (ac_logsamp=Y)
 
    ! Definition of autocorrelation arrays
    integer, dimension(:), allocatable :: spinwaitt

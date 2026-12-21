@@ -21,6 +21,12 @@ module AutoCorrelation
    ! Printing definitions
    integer :: ac_step !< Interval for sampling average magnetization
    integer :: ac_buff !< Buffer size for average magnetization
+   character(len=1) :: ac_logsamp !< Sample autocorrelation at logarithmically spaced lags t-t_w for each waiting time (Y/N)
+   integer :: ac_logpts   !< Number of lag points per decade when ac_logsamp=Y
+   !Derived (ac_logsamp=Y): sorted, unique steps at which the autocorrelation is sampled,
+   !expressed in the same convention as spinwaitt, i.e. sampled when mstep-1 == ac_tsamp(i)
+   integer :: ac_nsamp
+   integer, dimension(:), allocatable :: ac_tsamp
    !From simulation
    integer :: n0spinwait
    real(dblprec), dimension(:,:,:), allocatable :: spinwait !< Data for autocorrelation analysis
@@ -58,6 +64,8 @@ contains
          indxb_ac=0
       end if
       bcount_ac=1
+
+      if (do_autocorr=='Y' .and. ac_logsamp=='Y') call setup_ac_logsamp()
 
      !   i_all=-product(shape(autocorr_buff))*kind(autocorr_buff)
      !   deallocate(autocorr_buff,stat=i_stat)
@@ -170,6 +178,138 @@ contains
       end do
       10001 format (3es16.8)
    end subroutine autocorr_sample
+
+   !---------------------------------------------------------------------------------
+   ! SUBROUTINE: setup_ac_logsamp
+   !> Build the list of sampling steps for logarithmic autocorrelation sampling.
+   !> For every waiting time t_w the lags tau = 0 and tau = nint(10**(k/ac_logpts)),
+   !> k=0,1,2,..., are generated, giving ac_logpts points per decade in t-t_w
+   !> (dense, i.e. every step, for the lowest lags where 10**(k/P) rounds to the
+   !> same integer). The union over all waiting times of t_w+tau is stored, sorted
+   !> and without duplicates, in ac_tsamp. At every such step the correlation with
+   !> all waiting times is computed, so the autocorr.simid.out format is unchanged.
+   !---------------------------------------------------------------------------------
+   subroutine setup_ac_logsamp()
+
+      implicit none
+
+      integer, parameter :: tau_max = 1000000000 !< Upper bound on lags (~ huge(int)/2)
+      integer :: ntau, nall, k, j, i, n, tau, tmp, i_stat
+      integer, dimension(:), allocatable :: taus, tall
+
+      if (ac_logpts<1) then
+         write(*,*) 'ERROR: ac_logpts must be >= 1, got ', ac_logpts
+         stop
+      end if
+
+      ! Lag grid, common to all waiting times
+      allocate(taus(10*ac_logpts+2))
+      ntau = 1
+      taus(1) = 0
+      k = 0
+      do
+         tau = nint(10.0_dblprec**(real(k,dblprec)/real(ac_logpts,dblprec)))
+         if (tau > tau_max) exit
+         if (tau > taus(ntau)) then
+            if (ntau == size(taus)) call grow(taus)
+            ntau = ntau + 1
+            taus(ntau) = tau
+         end if
+         k = k + 1
+      end do
+
+      ! Union over waiting times of t_w + tau (avoid integer overflow)
+      allocate(tall(ntau*nspinwait))
+      nall = 0
+      do j=1,nspinwait
+         do i=1,ntau
+            if (taus(i) > huge(tau) - spinwaitt(j)) exit
+            nall = nall + 1
+            tall(nall) = spinwaitt(j) + taus(i)
+         end do
+      end do
+
+      ! Sort (insertion sort; nall is at most a few thousand)
+      do i=2,nall
+         tmp = tall(i)
+         j = i - 1
+         do while (j>=1)
+            if (tall(j)<=tmp) exit
+            tall(j+1) = tall(j)
+            j = j - 1
+         end do
+         tall(j+1) = tmp
+      end do
+
+      ! Remove duplicates
+      n = 0
+      do i=1,nall
+         if (n==0) then
+            n = 1
+            tall(n) = tall(i)
+         else if (tall(i) /= tall(n)) then
+            n = n + 1
+            tall(n) = tall(i)
+         end if
+      end do
+
+      ac_nsamp = n
+      allocate(ac_tsamp(ac_nsamp),stat=i_stat)
+      call memocc(i_stat,product(shape(ac_tsamp))*kind(ac_tsamp),'ac_tsamp','setup_ac_logsamp')
+      ac_tsamp(1:ac_nsamp) = tall(1:ac_nsamp)
+
+      deallocate(taus,tall)
+
+   contains
+
+      subroutine grow(a)
+         integer, dimension(:), allocatable, intent(inout) :: a
+         integer, dimension(:), allocatable :: b
+         allocate(b(2*size(a)))
+         b(1:size(a)) = a
+         call move_alloc(b,a)
+      end subroutine grow
+
+   end subroutine setup_ac_logsamp
+
+   !---------------------------------------------------------------------------------
+   ! FUNCTION: ac_sample_now
+   !> Decide whether the autocorrelation should be sampled at simulation step mstep.
+   !> ac_logsamp=N: linear sampling every ac_step (in sstep, i.e. on the logsamp grid
+   !>               if logsamp=Y) plus the steps directly following each waiting time.
+   !> ac_logsamp=Y: sample when mstep-1 is in ac_tsamp (binary search; stateless,
+   !>               hence also correct after a restart). logsamp is ignored.
+   !---------------------------------------------------------------------------------
+   logical function ac_sample_now(mstep,sstep)
+
+      implicit none
+
+      integer, intent(in) :: mstep !< Current simulation step
+      integer, intent(in) :: sstep !< Current (possibly logarithmic) sampling step
+
+      integer :: lo, hi, mid, t
+
+      if (ac_logsamp=='Y') then
+         ac_sample_now = .false.
+         t = mstep - 1
+         lo = 1
+         hi = ac_nsamp
+         do while (lo<=hi)
+            mid = (lo+hi)/2
+            if (ac_tsamp(mid)==t) then
+               ac_sample_now = .true.
+               return
+            else if (ac_tsamp(mid)<t) then
+               lo = mid + 1
+            else
+               hi = mid - 1
+            end if
+         end do
+      else
+         ac_sample_now = mod(sstep-1,ac_step)==0 .or. any(spinwaitt==sstep-1)
+      end if
+
+   end function ac_sample_now
 
    !---------------------------------------------------------------------------------
    ! SUBROUTINE: buffer_autocorr
@@ -386,6 +526,14 @@ contains
 
             case('ac_step')
                read(ifile,*,iostat=i_err) ac_step
+               if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+
+            case('ac_logsamp')
+               read(ifile,*,iostat=i_err) ac_logsamp
+               if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
+
+            case('ac_logpts')
+               read(ifile,*,iostat=i_err) ac_logpts
                if(i_err/=0) write(*,*) 'ERROR: Reading ',trim(keyword),' data',i_err
 
             case('acfile')
