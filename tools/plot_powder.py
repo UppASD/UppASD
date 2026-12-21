@@ -8,6 +8,8 @@ Defaults that keep the Bragg/elastic contrast from swamping the map:
     in the zero colour (--show-empty draws them white),
   * E < 1.5 dE is masked: the Hann window spreads an elastic signal over the
     E = 0 and E = dE bins (--emask, 0 to keep everything),
+  * --fill N interpolates linearly in |Q| across interior gaps of up to N empty
+    bins (display only; never from the Q = 0 row, no extrapolation),
   * square-root colour scale whose maximum is a high percentile of the
     remaining (inelastic) intensity, so the strongest pixels saturate (--gamma,
     --pct or --vmax; --log for a log scale).
@@ -48,6 +50,22 @@ def read_grid(fname, col):
     return q, e, s
 
 
+def fill_gaps(q, s, maxgap):
+    """Linear interpolation in |Q| (per energy) across runs of at most maxgap empty
+    bins that lie between two filled bins with Q > 0. For display only: the Q = 0
+    (Bragg) row is never used as an anchor and nothing is extrapolated."""
+    if maxgap <= 0:
+        return s
+    s = s.copy()
+    filled = np.isfinite(s).any(axis=1) & (q > 1e-12)
+    idx = np.flatnonzero(filled)
+    for a, b in zip(idx[:-1], idx[1:]):
+        if 1 < b - a <= maxgap + 1:
+            t = ((q[a + 1:b] - q[a]) / (q[b] - q[a]))[:, None]
+            s[a + 1:b] = (1.0 - t) * s[a] + t * s[b]
+    return s
+
+
 def smooth(s, fwhm, step, axis):
     """Gaussian smoothing along one axis that ignores (and keeps) NaN cells."""
     if fwhm <= 0:
@@ -72,6 +90,8 @@ def main():
     ap.add_argument('--emask', type=float, default=-1.0, help='mask E < emask (meV); default 1.5 dE')
     ap.add_argument('--eres', type=float, default=0.0, help='Gaussian FWHM in E (meV)')
     ap.add_argument('--qres', type=float, default=0.0, help='Gaussian FWHM in |Q|')
+    ap.add_argument('--fill', type=int, default=0, metavar='N',
+                    help='interpolate linearly across interior runs of up to N empty |Q| bins (display only)')
     ap.add_argument('--temp', type=float, default=None, help='detailed balance at this temperature (K)')
     ap.add_argument('--natom', type=int, default=None, help='atoms in the simulation: per-atom per-meV units')
     ap.add_argument('--gamma', type=float, default=0.5, help='power-law colour exponent (0.5 = square root)')
@@ -93,6 +113,7 @@ def main():
     if args.natom:
         s = s * args.natom / (1.5 * de)
         unit = r'S ($\mu_B^2$ / atom / meV)'
+    s = fill_gaps(q, s, args.fill)
     s = smooth(s, args.eres, de, 1)
     s = smooth(s, args.qres, q[1] - q[0] if len(q) > 1 else 1.0, 0)
 
