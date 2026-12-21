@@ -30,6 +30,7 @@ module Correlation_type
       character(len=1) :: sc_static_total !< Also accumulate the total equal-time S(q) = <|m(q)|^2> (Y/N)
       real(dblprec), dimension(:,:,:), allocatable :: m_k_tot !< Sum of Re m^a conjg(m^b) over samples and ensembles (3,3,nq)
       character(len=1) :: sc_filter_correct !< Divide the filter droop out of S(q,w) (Y/N)
+      logical :: keep_series = .true.  !< S(q,t) is read after the transform (S(q,t) output), so it is not overwritten
       integer :: filt_t0               !< First step seen by the filter
       real(dblprec) :: filt_dt         !< Time step the filter was built for
       real(dblprec), dimension(:), allocatable :: filt_h          !< Filter weights h(0:L-1)
@@ -72,7 +73,7 @@ module Correlation_type
       complex(dblprec), dimension(:,:,:,:), allocatable :: m_kt_projch     ! Correlation for G(k,t)
 
       ! Change to a_kt and add b_kt
-      complex(dblprec), dimension(:,:,:), allocatable   :: m_kw            ! Correlation for G(k,t)
+      complex(dblprec), dimension(:,:,:), allocatable   :: m_kw            ! Correlation for G(k,w); frequencies 1:nw (an in-place FFT leaves extra columns)
       complex(dblprec), dimension(:,:,:,:), allocatable :: m_kw_proj       ! Correlation for G(k,t)
       complex(dblprec), dimension(:,:,:,:), allocatable :: m_kw_projch     ! Correlation for G(k,t)
 

@@ -376,6 +376,7 @@ contains
             end if
 
             if(do_sc=='Q'.or.do_sc=='Y')  then
+               sc%keep_series = (do_sc=='Y')
                call transform_from_kt(sc)
                call filter_correct(sc)
                call print_gkw(NT_meta, Nchmax, sc, sc, simid, sc%label)

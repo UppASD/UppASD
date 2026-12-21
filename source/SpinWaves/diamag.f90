@@ -33,6 +33,17 @@ module diamag
    integer          :: diamag_nfreq    !< Number of frequencies w in S(k,w)
    real(dblprec), dimension(3)    :: diamag_qvect=0.0_dblprec !< Spin spiral ordering vector
    real(dblprec), dimension(3)    :: diamag_nvect !< Spin spiral pitch vector
+   character(len=1) :: diamag_powder  !< Powder-average S(q,w) on |Q| shells instead of the qpoints list (Y/N)
+   integer          :: diamag_ndir    !< Directions per |Q| shell for diamag_powder
+   real(dblprec)    :: diamag_dq      !< |Q| shell spacing (sc_qmax units; <=0: supercell grid spacing)
+   real(dblprec)    :: diamag_qmin    !< Smallest |Q| of the shells (<0: sc_qmin)
+   real(dblprec)    :: diamag_qmax    !< Largest |Q| of the shells (<=0: sc_qmax)
+   real(dblprec)    :: diamag_emax    !< Upper energy of the S(q,w) mesh in meV (<=0: 1.1 x max eigenvalue)
+   real(dblprec)    :: diamag_sigma   !< Gaussian width of each mode in meV (<=0: exp(-0.1 dE^2), sigma=sqrt(5))
+   character(len=1) :: diamag_proj    !< Resolve S(q,w) into pairs of projection groups (metatypes) (Y/N)
+   integer :: nproj                   !< Number of projection groups (NT_meta)
+   integer, dimension(:), allocatable :: proj_grp   !< Group of each row 1..2NA of the boson Hamiltonian
+   complex(dblprec), dimension(:,:,:,:,:,:), allocatable :: S_proj !< Mode weights per group pair (2NA,3,3,nproj,nproj,nq_ext)
 
    !
 
@@ -55,6 +66,14 @@ contains
       diamag_mix=0.030_dblprec
       diamag_thresh=1.0d-8
       diamag_nfreq=200
+      diamag_powder='N'
+      diamag_ndir=200
+      diamag_dq=0.0_dblprec
+      diamag_qmin=-1.0_dblprec
+      diamag_qmax=-1.0_dblprec
+      diamag_emax=-1.0_dblprec
+      diamag_sigma=-1.0_dblprec
+      diamag_proj='N'
       !diamag_eps=-1.0_dblprec
       !diamag_qvect=0.0_dblprec
       !diamag_nvect(1:2)=0.0_dblprec;diamag_nvect(3)=1.0_dblprec
@@ -92,6 +111,9 @@ contains
       real(dblprec), dimension(:), allocatable :: eig_val
       complex(dblprec), dimension(:,:,:,:,:), allocatable ::   jtens_q  !< FT of Exchange tensor
       real(dblprec), dimension(:,:), allocatable :: q_ext
+      real(dblprec), dimension(:,:), allocatable :: qd !< q-vectors treated (qpoints list, or |Q| shells)
+      integer :: nqd, nshell, ishell0
+      real(dblprec) :: dqs
       !
       real(dblprec) :: msat,tcmfa,tcrpa
       !
@@ -99,10 +121,20 @@ contains
       !
       print '(1x,a)', 'Calculating LSWT magnon dispersions'
 
+      ! q-vectors: the qpoints list, or directions on |Q| shells for the powder average
+      if (diamag_powder=='Y') then
+         call powder_qset(qd,nqd,nshell,ishell0,dqs)
+      else
+         nqd=nq
+         allocate(qd(3,nqd),stat=i_stat)
+         call memocc(i_stat,product(shape(qd))*kind(qd),'qd','setup_tensor_hamiltonian')
+         qd=q(:,1:nq)
+      end if
+
       ! Hamiltonian dimension = 4x number of atoms
       hdim=2*NA
       ! Extended q-mesh to capture -q and phasons
-      nq_ext=nq*6
+      nq_ext=nqd*6
       allocate(magham(hdim,hdim),stat=i_stat)
       call memocc(i_stat,product(shape(magham))*kind(magham),'magham','setup_tensor_hamiltonian')
       magham=0.0_dblprec
@@ -117,6 +149,7 @@ contains
       allocate(S_prime(hdim,hdim,3,3,nq_ext),stat=i_stat)
       call memocc(i_stat,product(shape(S_prime))*kind(S_prime),'S_prime','setup_tensor_hamiltonian')
       S_prime=0.0_dblprec
+      if (diamag_proj=='Y') call setup_projection(NA,nq_ext)
       !
       allocate(A_k(NA,NA),stat=i_stat)
       call memocc(i_stat,product(shape(A_k))*kind(A_k),'A_k','setup_tensor_hamiltonian')
@@ -143,7 +176,7 @@ contains
 
       im=(0.0_dblprec,1.0_dblprec)
 
-      call clone_q(nq,q,nq_ext,q_ext,diamag_qvect)
+      call clone_q(nqd,qd,nq_ext,q_ext,diamag_qvect)
 
       z(1)=0.0_dblprec;z(2)=0.0_dblprec;z(3)=1.0_dblprec
 
@@ -159,7 +192,7 @@ contains
 
       !Toth and Lake loop over k-vectors 
       !print *,nq,nq_ext
-      do iq=1,3*nq
+      do iq=1,3*nqd
          !do iq=1,nq_ext
 
          ! Sub-matrices A(k),B(k),C
@@ -172,9 +205,9 @@ contains
                call find_uv(uj,vj,emomM(:,ja,1))
 
                ! iq+3*nq -> negative q
-               A_k(ia,ja) =A_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nq),conjg(uj))
+               A_k(ia,ja) =A_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nqd),conjg(uj))
                A_km(ia,ja)=A_km(ia,ja)+0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq),conjg(uj))
-               B_k(ia,ja) =B_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nq),uj)
+               B_k(ia,ja) =B_k(ia,ja) +0.5_dblprec*sqrt(mmom(ia,1))*sqrt(mmom(ja,1))*sJs(ui,Jtens_q(:,:,ia,ja,iq+3*nqd),uj)
                C_k(ia,ia) =C_k(ia,ia) +1.0_dblprec*mmom(ja,1)*sJs(vi,Jtens_q(:,:,ia,ja,0),vj)
 
                ! Also mount S' for later correlation function use 
@@ -254,18 +287,23 @@ contains
       end do
 
 
-      ncams_file = 'ncams.'//trim(simid)//'.out'
-      tcmfa=0.0_dblprec
-      tcrpa=0.0_dblprec
-      msat=sum(mmom(:,1),1)/natom
-      call printEnergies(ncams_file,nc_eval_q(1:NA,1:nq),msat,tcmfa,tcrpa,NA,2)
-      !if(norm2(diamag_qvect)>1.0e-12_dblprec) then
-      ncams_file = 'ncams+q.'//trim(simid)//'.out'
-      call printEnergies(ncams_file,nc_eval_q(1:NA,nq+1:2*nq),msat,tcmfa,tcrpa,NA,2)
-      ncams_file = 'ncams-q.'//trim(simid)//'.out'
-      call printEnergies(ncams_file,nc_eval_q(1:NA,2*nq+1:3*nq),msat,tcmfa,tcrpa,NA,2)
-      !end if
-
+      if (diamag_powder=='Y') then
+         call diamag_powder_write(NA,nqd,nq_ext,diamag_nfreq,qd,nc_eval_q,S_prime,simid,diamag_nvect, &
+            nshell,ishell0,dqs)
+      else
+         if (allocated(S_proj)) call diamag_sqw_proj(NA,nqd,nq_ext,diamag_nfreq,qd,nc_eval_q,simid,diamag_nvect)
+         ncams_file = 'ncams.'//trim(simid)//'.out'
+         tcmfa=0.0_dblprec
+         tcrpa=0.0_dblprec
+         msat=sum(mmom(:,1),1)/natom
+         call printEnergies(ncams_file,nc_eval_q(1:NA,1:nq),msat,tcmfa,tcrpa,NA,2)
+         !if(norm2(diamag_qvect)>1.0e-12_dblprec) then
+         ncams_file = 'ncams+q.'//trim(simid)//'.out'
+         call printEnergies(ncams_file,nc_eval_q(1:NA,nq+1:2*nq),msat,tcmfa,tcrpa,NA,2)
+         ncams_file = 'ncams-q.'//trim(simid)//'.out'
+         call printEnergies(ncams_file,nc_eval_q(1:NA,2*nq+1:3*nq),msat,tcmfa,tcrpa,NA,2)
+         !end if
+      end if
 
       !!! write (filn,'(''ncams_evec.'',a,''.out'')') trim(simid)
       !!! open(ofileno,file=filn, position='append')
@@ -283,7 +321,17 @@ contains
       !end if
 
 
-      call diamag_sqw(NA,nq,nq_ext,diamag_nfreq,q,nc_eval_q,S_prime,simid,diamag_nvect)
+      if (diamag_powder/='Y') call diamag_sqw(NA,nq,nq_ext,diamag_nfreq,q,nc_eval_q,S_prime,simid,diamag_nvect)
+
+      i_all=-product(shape(qd))*kind(qd)
+      deallocate(qd,stat=i_stat)
+      call memocc(i_stat,i_all,'qd','setup_tensor_hamiltonian')
+      if (allocated(S_proj)) then
+         i_all=-product(shape(S_proj))*kind(S_proj)
+         deallocate(S_proj,stat=i_stat)
+         call memocc(i_stat,i_all,'S_proj','setup_tensor_hamiltonian')
+         deallocate(proj_grp)
+      end if
 
       i_all=-product(shape(magham))*kind(magham)
       deallocate(magham,stat=i_stat)
@@ -516,6 +564,9 @@ contains
       end do
       !x_mat=T_mat
 
+      ! Mode weights per pair of projection groups, from the untransformed S'
+      if (allocated(S_proj)) call project_modes(hdim,T_mat,S_prime(:,:,:,:,iq),S_proj(:,:,:,:,:,iq))
+
       do alfa=1,3
          do beta=1,3
             ! Calculate T' * [Y Z ; V W ] * T
@@ -551,7 +602,7 @@ contains
       integer, intent(in) :: nq      !< Number of k-vectors
       integer, intent(in) :: nq_ext  !< Extended number of k-vectors
       integer, intent(in) :: nw      !< Number of freqiencies
-      real(dblprec), dimension(3,0:nq), intent(in) :: q !< Qpoints 
+      real(dblprec), dimension(3,nq), intent(in) :: q !< Qpoints 
       real(dblprec), dimension(2*NA,nq_ext), intent(in)  :: nc_eval_q !< Eigenvalues
       complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in)  :: S_prime !< Dynamical matrix
       character(len=8), intent(in) :: simid !< Name of simulation
@@ -565,16 +616,15 @@ contains
       !
       real(dblprec) :: qnorm, qnorm2, polfac
       real(dblprec), dimension(3,3) ::  unit3 
-      complex(dblprec), dimension(3,3) ::  R1, R2, eye, skew
+      complex(dblprec), dimension(3,3) ::  R1, R2
       complex(dblprec), dimension(:,:), allocatable :: sqwint_diamag
       !
       integer :: iq, ia, iw, hdim
       integer :: i_all, i_stat
       integer :: alfa, beta
-      real(dblprec) :: eig_max, delta_e
+      real(dblprec) :: eig_max, gcoef
       real(dblprec) :: dtemp !< Temperature in correlation function
       character(len=30) :: filn
-      complex(dblprec) :: cone = (0.0_dblprec,1.0_dblprec)
 
       hdim=2*NA
       !dtemp=1.0e-3_dblprec
@@ -601,25 +651,14 @@ contains
 
       ! Fill energy array
       eig_max=maxval(nc_eval_q)
-      delta_e=1.1_dblprec*eig_max/(1.0_dblprec*nw)
+      call energy_mesh(nw,eig_max,hbarw,gcoef)
       do iw=0,nw
-         hbarw(iw)=iw*delta_e
          bdist(iw)=1.0_dblprec/(exp(1.0e-3_dblprec*hbarw(iw)/(k_bolt_ev*dtemp))-1.0_dblprec)
          !write (999,'(i5,2g20.10)') iw, hbarw(iw), bdist(iw)
       end do
 
       ! Construct rotation matrices R1, R2
-      R2(1,1)=n_vec(1)*n_vec(1); R2(1,2)=n_vec(1)*n_vec(2); R2(1,3)=n_vec(1)*n_vec(3)
-      R2(2,1)=n_vec(2)*n_vec(1); R2(2,2)=n_vec(2)*n_vec(2); R2(2,3)=n_vec(2)*n_vec(3)
-      R2(3,1)=n_vec(3)*n_vec(1); R2(3,2)=n_vec(3)*n_vec(2); R2(3,3)=n_vec(3)*n_vec(3)
-      eye=0.0_dblprec;eye(1,1)=1.0_dblprec;eye(2,2)=1.0_dblprec;eye(3,3)=1.0_dblprec
-      skew=0.0_dblprec;
-      skew(1,2)=-n_vec(3);skew(2,1)= n_vec(3)
-      skew(1,3)= n_vec(2);skew(3,1)=-n_vec(2)
-      skew(2,3)=-n_vec(1);skew(3,2)= n_vec(1)
-      skew=-skew
-      R1=eye-cone*skew-R2
-      R1=0.5_dblprec*R1
+      call spiral_rotations(n_vec,R1,R2)
 
       sqw_prime=0.0_dblprec
 
@@ -632,14 +671,14 @@ contains
                   do ia=1,na
                      sqw_prime(alfa,beta,iw,iq) = sqw_prime(alfa,beta,iw,iq) &
                         + S_prime(ia,ia,alfa,beta,iq) &    ! S_prime
-                        * real(exp(-0.1_dblprec*(hbarw(iw)-(nc_eval_q(ia,iq)))**2)) &   ! delta function (check broadening, now 10)
+                        * real(exp(-gcoef*(hbarw(iw)-(nc_eval_q(ia,iq)))**2)) &   ! delta function (Gaussian, diamag_sigma)
                         * (0*bdist(iw)+0.5_dblprec*(1.0_dblprec+1.0_dblprec))  ! occupation (Check gii)
                   end do
                   !!Negative eigenvalues 
                   do ia=na+1,2*na
                      sqw_prime(alfa,beta,iw,iq)=sqw_prime(alfa,beta,iw,iq) &
                         + S_prime(ia,ia,alfa,beta,iq) &    ! S_prime
-                        * real(exp(-0.1_dblprec*(hbarw(iw)+(nc_eval_q(ia,iq)))**2)) &   ! delta function (check broadening, now 10)
+                        * real(exp(-gcoef*(hbarw(iw)+(nc_eval_q(ia,iq)))**2)) &   ! delta function (Gaussian, diamag_sigma)
                         * (0*bdist(iw)+0.5_dblprec*(1.0_dblprec-1.0_dblprec))  ! occupation (Check gii)
                   end do
                end do
@@ -794,6 +833,319 @@ contains
    !!!       return
    !!!       !
    !!!    end subroutine normalize_moments
+
+   !---------------------------------------------------------------------------------
+   !> @brief q-vectors on |Q| shells for the LSWT powder average (diamag_powder Y)
+   !> @details Shell i sits at |Q| = i*dq for sc_qmin <= i*dq <= sc_qmax (i >= 1) and
+   !> carries diamag_ndir directions on a Fibonacci sphere. Since LSWT is not tied
+   !> to the supercell, the shells are continuous in |Q| and evenly covered.
+   !---------------------------------------------------------------------------------
+   subroutine powder_qset(qd,nqd,nshell,ishell0,dq)
+      use Constants, only : pi
+      use Qvectors,  only : q_rmin, q_rmax, q_scale, q_dq_auto, q_unit_label
+      implicit none
+      real(dblprec), dimension(:,:), allocatable, intent(out) :: qd
+      integer, intent(out) :: nqd, nshell, ishell0
+      real(dblprec), intent(out) :: dq
+      integer :: is, k, i_stat
+      real(dblprec) :: qn, z, r, phi, golden, qlo, qhi
+
+      ! |Q| range: diamag_qmin/qmax, else sc_qmin/sc_qmax
+      qlo = diamag_qmin
+      if (qlo<0.0_dblprec) qlo = q_rmin
+      qhi = diamag_qmax
+      if (qhi<=0.0_dblprec) qhi = q_rmax
+      dq = diamag_dq
+      if (dq<=0.0_dblprec) dq = q_dq_auto
+      if (qhi<=0.0_dblprec .or. dq<=0.0_dblprec .or. diamag_ndir<1) then
+         write(*,'(1x,a)') 'ERROR: diamag_powder Y needs diamag_qmax (or sc_qmax) > 0, diamag_ndir >= 1 and diamag_dq > 0'
+         stop
+      end if
+      ishell0 = max(1, ceiling(qlo/dq-1.0e-9_dblprec))
+      nshell = floor(qhi/dq+1.0e-9_dblprec) - ishell0 + 1
+      if (nshell<1) then
+         write(*,'(1x,a,f10.5,a,f10.5,a,a)') 'ERROR: diamag_powder Y: no |Q| shell with ',qlo,' <= |Q| <= ',qhi, &
+            ' ',trim(q_unit_label)
+         stop
+      end if
+      nqd = nshell*diamag_ndir
+      allocate(qd(3,nqd),stat=i_stat)
+      call memocc(i_stat,product(shape(qd))*kind(qd),'qd','powder_qset')
+
+      golden = pi*(3.0_dblprec-sqrt(5.0_dblprec))
+      do is=1,nshell
+         qn = (ishell0+is-1)*dq/q_scale
+         do k=1,diamag_ndir
+            z = 1.0_dblprec-(2*k-1)/real(diamag_ndir,dblprec)
+            r = sqrt(max(0.0_dblprec,1.0_dblprec-z*z))
+            phi = (k-1)*golden
+            qd(:,(is-1)*diamag_ndir+k) = qn*(/ r*cos(phi), r*sin(phi), z /)
+         end do
+      end do
+      write(*,'(1x,a,i6,a,f10.5,a,f10.5,a,a,a,i6,a)') 'LSWT powder: ',nshell,' |Q| shells, ', &
+         ishell0*dq,' to ',(ishell0+nshell-1)*dq,' ',trim(q_unit_label),', ',diamag_ndir,' directions each'
+   end subroutine powder_qset
+
+   !---------------------------------------------------------------------------------
+   !> @brief Projection groups for diamag_proj: the metatype of each basis site
+   !---------------------------------------------------------------------------------
+   subroutine setup_projection(NA,nq_ext)
+      use MetaTypes, only : atype_meta, NT_meta
+      implicit none
+      integer, intent(in) :: NA, nq_ext
+      integer :: r, i_stat
+      nproj = NT_meta
+      allocate(proj_grp(2*NA))
+      do r=1,2*NA
+         proj_grp(r) = atype_meta(mod(r-1,NA)+1)
+      end do
+      allocate(S_proj(2*NA,3,3,nproj,nproj,nq_ext),stat=i_stat)
+      call memocc(i_stat,product(shape(S_proj))*kind(S_proj),'S_proj','setup_projection')
+      S_proj = 0.0_dblprec
+      write(*,'(1x,a,i3,a)') 'LSWT projections on ',nproj,' metatype groups'
+   end subroutine setup_projection
+
+   !---------------------------------------------------------------------------------
+   !> @brief Mode weights of the group pairs (A,B): diag(T^+ P_A S' P_B T)
+   !> @details P_A keeps the rows (sites) of group A. Summed over all pairs this is
+   !> the diagonal of T^+ S' T used for the total S(q,w).
+   !---------------------------------------------------------------------------------
+   subroutine project_modes(hdim,T_mat,Sp,Sw)
+      implicit none
+      integer, intent(in) :: hdim
+      complex(dblprec), dimension(hdim,hdim), intent(in) :: T_mat
+      complex(dblprec), dimension(hdim,hdim,3,3), intent(in) :: Sp
+      complex(dblprec), dimension(hdim,3,3,nproj,nproj), intent(out) :: Sw
+      complex(dblprec), dimension(hdim,hdim) :: TB, X
+      integer :: ga, gb, a, b, r, n
+
+      Sw = 0.0_dblprec
+      do gb=1,nproj
+         TB = T_mat
+         do r=1,hdim
+            if (proj_grp(r)/=gb) TB(r,:) = 0.0_dblprec
+         end do
+         do b=1,3
+            do a=1,3
+               X = matmul(Sp(:,:,a,b),TB)
+               do n=1,hdim
+                  do r=1,hdim
+                     ga = proj_grp(r)
+                     Sw(n,a,b,ga,gb) = Sw(n,a,b,ga,gb) + conjg(T_mat(r,n))*X(r,n)
+                  end do
+               end do
+            end do
+         end do
+      end do
+   end subroutine project_modes
+
+   !> LSWT S^ab at energy e from the positive-mode weights w(ia,a,b,s) and energies
+   !> ev(ia,s) of q (s=0), q+Q (s=1) and q-Q (s=2), combined as in diamag_sqw
+   function lswt_tensor(NA,w,ev,e,gcoef,R1,R2) result(sw)
+      implicit none
+      integer, intent(in) :: NA
+      complex(dblprec), dimension(NA,3,3,0:2), intent(in) :: w
+      real(dblprec), dimension(NA,0:2), intent(in) :: ev
+      real(dblprec), intent(in) :: e, gcoef
+      complex(dblprec), dimension(3,3), intent(in) :: R1, R2
+      complex(dblprec), dimension(3,3) :: sw
+      complex(dblprec), dimension(3,3,0:2) :: sp
+      integer :: s3, ia
+      sp = 0.0_dblprec
+      do s3=0,2
+         do ia=1,NA
+            sp(:,:,s3) = sp(:,:,s3) + w(ia,:,:,s3)*exp(-gcoef*(e-ev(ia,s3))**2)
+         end do
+      end do
+      sw = matmul(sp(:,:,0),R2) + matmul(sp(:,:,1),R1) + matmul(sp(:,:,2),conjg(R1))
+   end function lswt_tensor
+
+   !> Mode weights and energies of channel ich at q-index iq for lswt_tensor:
+   !> ich=0 is the total, ich=(A-1)*nproj+B the group pair (A,B)
+   subroutine channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, iq, ich
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in) :: S_prime
+      complex(dblprec), dimension(NA,3,3,0:2), intent(out) :: w
+      real(dblprec), dimension(NA,0:2), intent(out) :: ev
+      integer :: s3, ia, kq
+      do s3=0,2
+         kq = iq+s3*nq
+         ev(:,s3) = nc_eval_q(1:NA,kq)
+         do ia=1,NA
+            if (ich==0) then
+               w(ia,:,:,s3) = S_prime(ia,ia,:,:,kq)
+            else
+               w(ia,:,:,s3) = S_proj(ia,:,:,(ich-1)/nproj+1,mod(ich-1,nproj)+1,kq)
+            end if
+         end do
+      end do
+   end subroutine channel_weights
+
+   !---------------------------------------------------------------------------------
+   !> @brief Powder-averaged LSWT S(|Q|,E), written to ncsqw_powder.simid.out
+   !> (and ncsqw_proj_powder.A.B.simid.out with diamag_proj)
+   !> @details S(q,E) is formed for each q as in diamag_sqw and reduced at once, so the
+   !> (3,3,nw,nq) array is never stored. Columns follow the ASD powder files:
+   !> |Q|, E, n_q, S_xx, S_yy, S_zz, Tr S, S_perp = sum_ab (delta_ab - Qa Qb) Re S^ab.
+   !---------------------------------------------------------------------------------
+   subroutine diamag_powder_write(NA,nq,nq_ext,nw,q,nc_eval_q,S_prime,simid,n_vec,nshell,ishell0,dq)
+      use Qvectors, only : q_unit_label
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, nw, nshell, ishell0
+      real(dblprec), dimension(3,nq), intent(in) :: q
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      complex(dblprec), dimension(2*NA,2*NA,3,3,nq_ext), intent(in) :: S_prime
+      character(len=8), intent(in) :: simid
+      real(dblprec), dimension(3), intent(in) :: n_vec
+      real(dblprec), intent(in) :: dq
+
+      integer :: is, k, iq, iw, a, b, ndir, nch, ich
+      real(dblprec) :: gcoef
+      real(dblprec), dimension(0:nw) :: hbarw
+      real(dblprec), dimension(3) :: qhat
+      real(dblprec), dimension(3,3) :: pf, sre
+      complex(dblprec), dimension(3,3) :: R1, R2
+      complex(dblprec), dimension(NA,3,3,0:2) :: w
+      real(dblprec), dimension(NA,0:2) :: ev
+      real(dblprec), dimension(:,:,:,:), allocatable :: sbin
+      character(len=64) :: filn
+
+      ndir = nq/nshell
+      nch = 0
+      if (allocated(S_proj)) nch = nproj*nproj
+      call energy_mesh(nw,maxval(nc_eval_q),hbarw,gcoef)
+      call spiral_rotations(n_vec,R1,R2)
+      allocate(sbin(5,nshell,0:nw,0:nch))
+      sbin = 0.0_dblprec
+
+      !$omp parallel do default(shared) private(is,k,iq,iw,a,b,ich,qhat,pf,sre,w,ev) schedule(dynamic)
+      do is=1,nshell
+         do k=1,ndir
+            iq = (is-1)*ndir+k
+            qhat = q(:,iq)/norm2(q(:,iq))
+            do b=1,3
+               do a=1,3
+                  pf(a,b) = -qhat(a)*qhat(b)
+               end do
+               pf(b,b) = pf(b,b)+1.0_dblprec
+            end do
+            do ich=0,nch
+               call channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+               do iw=0,nw
+                  sre = real(lswt_tensor(NA,w,ev,hbarw(iw),gcoef,R1,R2),dblprec)
+                  sbin(1,is,iw,ich) = sbin(1,is,iw,ich) + sre(1,1)
+                  sbin(2,is,iw,ich) = sbin(2,is,iw,ich) + sre(2,2)
+                  sbin(3,is,iw,ich) = sbin(3,is,iw,ich) + sre(3,3)
+                  sbin(4,is,iw,ich) = sbin(4,is,iw,ich) + sre(1,1)+sre(2,2)+sre(3,3)
+                  sbin(5,is,iw,ich) = sbin(5,is,iw,ich) + sum(pf*sre)
+               end do
+            end do
+         end do
+      end do
+      !$omp end parallel do
+      sbin = sbin/ndir
+
+      do ich=0,nch
+         if (ich==0) then
+            write (filn,'(''ncsqw_powder.'',a,''.out'')') trim(simid)
+         else
+            write (filn,'(''ncsqw_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') (ich-1)/nproj+1,mod(ich-1,nproj)+1,trim(simid)
+         end if
+         open(ofileno, file=filn, status='replace')
+         write(ofileno,'(a,a,a,es14.6,a,i0)') '# LSWT powder average (T=0). |Q| unit: ',trim(q_unit_label), &
+            '  shell spacing: ',dq,'  directions per shell: ',ndir
+         write(ofileno,'(a)') '#      |Q|          E(meV)     n_q           S_xx            S_yy            S_zz'// &
+            '           Tr(S)          S_perp'
+         do is=1,nshell
+            do iw=0,nw
+               write(ofileno,'(f12.6,2x,f12.6,2x,i7,2x,5es17.8e3)') (ishell0+is-1)*dq, hbarw(iw), ndir, sbin(:,is,iw,ich)
+            end do
+            write(ofileno,*)
+         end do
+         close(ofileno)
+      end do
+      deallocate(sbin)
+   end subroutine diamag_powder_write
+
+   !---------------------------------------------------------------------------------
+   !> @brief Per-q LSWT S(q,E) of each group pair, ncsqw_proj.A.B.simid.out
+   !> @details Same layout as ncsqw.simid.out (real part of the tensor, column-major);
+   !> the pairs sum to the total.
+   !---------------------------------------------------------------------------------
+   subroutine diamag_sqw_proj(NA,nq,nq_ext,nw,q,nc_eval_q,simid,n_vec)
+      implicit none
+      integer, intent(in) :: NA, nq, nq_ext, nw
+      real(dblprec), dimension(3,nq), intent(in) :: q
+      real(dblprec), dimension(2*NA,nq_ext), intent(in) :: nc_eval_q
+      character(len=8), intent(in) :: simid
+      real(dblprec), dimension(3), intent(in) :: n_vec
+
+      integer :: iq, iw, ga, gb, ich
+      real(dblprec) :: gcoef
+      real(dblprec), dimension(0:nw) :: hbarw
+      complex(dblprec), dimension(3,3) :: R1, R2
+      complex(dblprec), dimension(NA,3,3,0:2) :: w
+      real(dblprec), dimension(NA,0:2) :: ev
+      character(len=64) :: filn
+
+      call energy_mesh(nw,maxval(nc_eval_q),hbarw,gcoef)
+      call spiral_rotations(n_vec,R1,R2)
+      do ga=1,nproj
+         do gb=1,nproj
+            ich = (ga-1)*nproj+gb
+            write (filn,'(''ncsqw_proj.'',i0,''.'',i0,''.'',a,''.out'')') ga,gb,trim(simid)
+            open(ofileno, file=filn, status='replace')
+            do iq=1,nq
+               call channel_weights(NA,nq,nq_ext,iq,ich,nc_eval_q,S_prime,w,ev)
+               do iw=1,nw
+                  write(ofileno,'(i7,3f10.6,2x,i7,2x,9es17.8e3)') iq, q(:,iq), iw, &
+                     real(lswt_tensor(NA,w,ev,hbarw(iw),gcoef,R1,R2),dblprec)
+               end do
+            end do
+            close(ofileno)
+         end do
+      end do
+   end subroutine diamag_sqw_proj
+
+   !> Energy mesh hbarw(0:nw) (meV) and Gaussian coefficient exp(-gcoef dE^2) of the modes
+   subroutine energy_mesh(nw,eig_max,hbarw,gcoef)
+      implicit none
+      integer, intent(in) :: nw
+      real(dblprec), intent(in) :: eig_max
+      real(dblprec), dimension(0:nw), intent(out) :: hbarw
+      real(dblprec), intent(out) :: gcoef
+      integer :: iw
+      real(dblprec) :: delta_e
+      delta_e=1.1_dblprec*eig_max/(1.0_dblprec*nw)
+      if (diamag_emax>0.0_dblprec) delta_e=diamag_emax/nw
+      do iw=0,nw
+         hbarw(iw)=iw*delta_e
+      end do
+      gcoef=0.1_dblprec
+      if (diamag_sigma>0.0_dblprec) gcoef=0.5_dblprec/diamag_sigma**2
+   end subroutine energy_mesh
+
+   !> Rotation matrices R1, R2 of a spin spiral with pitch vector n_vec (Toth and Lake)
+   subroutine spiral_rotations(n_vec,R1,R2)
+      implicit none
+      real(dblprec), dimension(3), intent(in) :: n_vec
+      complex(dblprec), dimension(3,3), intent(out) :: R1, R2
+      complex(dblprec), dimension(3,3) :: eye, skew
+      complex(dblprec) :: cone = (0.0_dblprec,1.0_dblprec)
+      R2(1,1)=n_vec(1)*n_vec(1); R2(1,2)=n_vec(1)*n_vec(2); R2(1,3)=n_vec(1)*n_vec(3)
+      R2(2,1)=n_vec(2)*n_vec(1); R2(2,2)=n_vec(2)*n_vec(2); R2(2,3)=n_vec(2)*n_vec(3)
+      R2(3,1)=n_vec(3)*n_vec(1); R2(3,2)=n_vec(3)*n_vec(2); R2(3,3)=n_vec(3)*n_vec(3)
+      eye=0.0_dblprec;eye(1,1)=1.0_dblprec;eye(2,2)=1.0_dblprec;eye(3,3)=1.0_dblprec
+      skew=0.0_dblprec;
+      skew(1,2)=-n_vec(3);skew(2,1)= n_vec(3)
+      skew(1,3)= n_vec(2);skew(3,1)=-n_vec(2)
+      skew(2,3)=-n_vec(1);skew(3,2)= n_vec(1)
+      skew=-skew
+      R1=eye-cone*skew-R2
+      R1=0.5_dblprec*R1
+   end subroutine spiral_rotations
 
    subroutine find_uv(u,v,mom)
       !
@@ -1431,6 +1783,42 @@ contains
 
          case('nc_eps') ! Perform frequency based spin-correlation sampling
             read(ifile,*,iostat=i_err) diamag_eps
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_powder') ! Powder-average S(q,w) on |Q| shells
+            read(ifile,*,iostat=i_err) diamag_powder
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_ndir') ! Directions per |Q| shell
+            read(ifile,*,iostat=i_err) diamag_ndir
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_qmin') ! Smallest |Q| of the powder shells
+            read(ifile,*,iostat=i_err) diamag_qmin
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_qmax') ! Largest |Q| of the powder shells
+            read(ifile,*,iostat=i_err) diamag_qmax
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_dq') ! |Q| shell spacing
+            read(ifile,*,iostat=i_err) diamag_dq
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_nfreq') ! Number of energies in S(q,w)
+            read(ifile,*,iostat=i_err) diamag_nfreq
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_emax') ! Upper energy of S(q,w) (meV)
+            read(ifile,*,iostat=i_err) diamag_emax
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_sigma') ! Gaussian width of each mode (meV)
+            read(ifile,*,iostat=i_err) diamag_sigma
+            if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
+
+         case('diamag_proj') ! Resolve S(q,w) into metatype pairs
+            read(ifile,*,iostat=i_err) diamag_proj
             if(i_err/=0) write(*,*) 'ERROR: Reading ', trim(keyword),' data',i_err
             !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
             ! END OF LEGACY VARIABLES

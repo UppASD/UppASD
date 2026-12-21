@@ -350,6 +350,41 @@ contains
 
    end subroutine combine_corr_proj_scalar
 
+   !> One (it,jt) pair of combine_corr_proj_scalar, so the full (nelem,nt,nt,nq,nw)
+   !> array never has to be held
+   subroutine combine_corr_proj_pair(nt, nq, nelem, nw, nser, it, jt, corr_A, corr_B, corr_C)
+      !
+      implicit none
+      !
+      integer, intent(in) :: nt
+      integer, intent(in) :: nq
+      integer, intent(in) :: nelem
+      integer, intent(in) :: nw
+      integer, intent(in) :: nser
+      integer, intent(in) :: it, jt
+
+      complex(dblprec), dimension(nelem*nser,nt,nq,nw), intent(in) :: corr_A
+      complex(dblprec), dimension(nelem*nser,nt,nq,nw), intent(in) :: corr_B
+      complex(dblprec), dimension(nelem,nq,nw), intent(out) :: corr_C
+
+      integer :: iw, iq, l, o
+      complex(dblprec), dimension(nelem) :: acc
+
+      !$omp parallel do default(shared) private(iw,iq,l,o,acc)
+      do iw=1,nw
+         do iq=1,nq
+            acc = 0.0_dblprec
+            do l=1,nser
+               o = nelem*(l-1)
+               acc = acc + corr_A(o+1:o+nelem,it,iq,iw)*conjg(corr_B(o+1:o+nelem,jt,iq,iw))
+            end do
+            corr_C(:,iq,iw) = acc/nser
+         end do
+      enddo
+      !$omp end parallel do
+
+   end subroutine combine_corr_proj_pair
+
    subroutine combine_corr_proj_tensor(nt, nq, nelem, nw, corr_A, corr_B, corr_C)
       !
       implicit none

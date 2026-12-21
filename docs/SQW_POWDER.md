@@ -240,8 +240,72 @@ covers the written range.
 
 **`sc_powder_nmax` (shell subsampling).** Keeps a uniform random subset of
 each over-full |Q| bin (±q pairs together, q = 0 always), using a local
-generator seeded by `sc_qseed`. Unbiased for the shell average; it trades
-noise for cost in a predictable way.
+generator seeded by `sc_qseed`. The cap is per bin, not a total: the number of
+q-vectors kept is Σ_bins min(n_bin, nmax), halved in the listing by
+`sc_qhalf`. Unbiased for the shell average; it trades noise for cost in a
+predictable way.
+
+**Host memory.** One complex (3·nser, nq, nw) array is
+U = 48·nser·nq·nw bytes; projections hold nproj (nproj² for the pair outputs)
+such arrays. Without S(q,t) output (`do_sc Q`) and with `sc_transform F`, each
+series is transformed in place, so S(q,t) and S(q,ω) never coexist, and the
+projected pairs are formed one at a time. The host peak is then about
+(1 + nproj)·U during the run plus U for the output, instead of
+2(1 + nproj)·U plus (1 + nproj²)·U. On the GPU path the host views alias
+the Fortran arrays (no pinned copies), and with `sc_transform F` the spectra
+are not allocated until the run ends.
+
+### LSWT powder spectra (`do_diamag Y`, `diamag_powder Y`)
+
+At low temperature the magnons are sharp, and the ASD powder spectrum is a set
+of lines from the few commensurate q-vectors of the supercell. Linear spin-wave
+theory is not tied to the supercell: with `diamag_powder Y` the non-collinear
+LSWT of `do_diamag Y` is evaluated on |Q| shells at i·`diamag_dq`
+(`diamag_qmin` ≤ |Q| ≤ `diamag_qmax`, by default `sc_qmin`/`sc_qmax`), each with `diamag_ndir` directions on a
+Fibonacci sphere, and S(q,E) is averaged per shell as it is formed. The result,
+T = 0 and positive energies, is written to `ncsqw_powder.<simid>.out` with the
+columns of the ASD powder files. The per-q `ncams`/`ncsqw` files are not written
+in this mode.
+
+| Keyword | Default | Meaning |
+|---|---|---|
+| `diamag_powder` | `N` | `Y`: powder average on \|Q\| shells instead of the `qpoints` list |
+| `diamag_ndir` | 200 | Directions per shell |
+| `diamag_qmin`, `diamag_qmax` | `sc_qmin`, `sc_qmax` | \|Q\| range of the shells (units of `sc_qmax`) |
+| `diamag_dq` | grid spacing | Shell spacing (units of `sc_qmax`) |
+| `diamag_nfreq` | 200 | Number of energies |
+| `diamag_emax` | 1.1 × top of band | Upper energy (meV) |
+| `diamag_sigma` | √5 ≈ 2.24 | Gaussian width σ of each mode (meV) |
+| `diamag_proj` | `N` | `Y`: also resolve S(q,E) into pairs of metatype groups |
+
+With `diamag_proj Y` each mode weight is split over the pairs (A, B) of
+projection groups, diag(T†P_A S′ P_B T), where P_A keeps the sites of group A
+(the metatypes, so `metatype 3` with `metatypefile` sets the groups; by default
+the atom types). The pairs sum to the total; A ≠ B terms are interference
+terms and can be negative, and (A,B) and (B,A) are equal in the powder files.
+Files: `ncsqw_proj.A.B.<simid>.out` (per q, layout of `ncsqw`) and
+`ncsqw_proj_powder.A.B.<simid>.out` (powder). As for the ASD projections,
+type-dependent form factors can be applied afterwards,
+I(Q,E) ∝ Σ_AB F_A(Q) F_B(Q) S⊥,AB(Q,E).
+
+`diamag_nfreq`, `diamag_emax` and `diamag_sigma` also apply to the per-q
+`ncsqw` output. LSWT expands around
+the moments of the first cell at the start of the measurement phase, so use an
+ordered (T = 0 or relaxed) configuration for it, e.g. a separate short run. Memory grows as
+6·nq·(2·NA)²·9 complex numbers, with nq = shells × directions; for NA = 6 and
+40 000 q-vectors this is about 5 GB, plus 6·nq·2·NA·9·nproj² for
+`diamag_proj` (about 1.7 GB more for two groups). Example for the ASD powder figure above:
+
+```
+do_diamag     Y
+diamag_powder Y
+diamag_qmax   0.5
+diamag_dq     0.005
+diamag_ndir   400
+diamag_emax   30
+diamag_nfreq  600
+diamag_sigma  0.1
+```
 
 ### Choosing the sampling for quasi-elastic scattering
 
@@ -252,6 +316,36 @@ it only needs to be about 2.5× the highest energy written. For example, with
 `sc_step 75`, `sc_nstep 11000`; filtered E_Nyquist = 75 meV gives
 `sc_step 276`, `sc_nstep 3000`. Add `sc_transform F`, `sc_ensemble I` with
 several ensembles, `qpoints R` with `sc_qhalf Y`, and `do_sc_powder O`.
+
+### Comparing with QENS (`tools/qens_compare.py`)
+
+The script reads one or more powder files (or the projected files combined
+with ⟨j₀⟩ form factors per group), rebins them onto common |Q| bins weighted by
+`n_q`, applies detailed balance (`--temp`) and the instrumental Gaussian
+resolution (`--res-fwhm`), and fits I(Q)·[Lorentzian(Γ) ⊗ resolution] +
+background per bin above the elastic line (`--mask`, default the resolution
+FWHM). The sampling window of the simulation (about 1.44·ΔE FWHM for Hann) is
+added to the resolution when the simulation is fitted. Experimental grids
+(`Q E I [dI]` columns) are processed the same way. Output: a table of Γ(Q)
+(HWHM) and I(Q) at the weighted mean |Q| of each bin with Γ = A·Q^z fits,
+maps (E horizontal, Q vertical) and a Γ(Q) plot.
+
+```
+python tools/qens_compare.py --sim T1.1/sqw_powder.FeMnPSi0.out T1.25/sqw_powder.FeMnPSi0.out \
+   --label "1.1 Tc" "1.25 Tc" --temp 401 456 --exp exp_401K.dat exp_456K.dat \
+   --qbins 0.5 2.0 0.1 --emax 2.0 --res-fwhm 0.1 --out qens
+```
+
+The cost of a QENS run is set by the sampled time h/ΔE: the number of steps
+is h/(ΔE·Δt), whatever the split between `sc_step` and `sc_nstep`. Match ΔE to
+the instrument (a few times finer than its resolution) and use the largest
+stable time step.
+
+`tools/plot_powder.py` plots a single powder file the same way: the |Q| = 0
+Bragg bin dropped, E < 1.5·ΔE masked (Hann leakage of the elastic line), a
+square-root colour scale capped at the 99.5th percentile of the remaining
+intensity, optional Gaussian smoothing (`--eres`, `--qres`, FWHM), detailed
+balance (`--temp`) and per-atom per-meV units (`--natom`).
 
 ### Projection groups (metatype 3)
 
@@ -284,10 +378,9 @@ still project on the atom types.
 
 1. **Device FFT.** `sc_transform F` runs on the host. A batched cuFFT/hipFFT
    on the device would need the full series on the device.
-2. **Host memory for large meshes.** The full m_kt (3·nq·sc_max_nstep) is
-   still kept on the host: on the CPU for the final transform, and on the GPU
-   path only for `sqt` output. Skip it on the GPU when `do_sc Q` (no S(q,t)
-   output). On the CPU, accumulate S(q,ω) on the fly as the GPU does.
+2. **Host memory for large meshes.** The series m_kt (3·nq·sc_max_nstep) is
+   still kept on the host for the final transform. Restricting the stored
+   spectrum to the written frequencies would reduce it further.
 3. **GPU projected kernel efficiency.** `GPUSqProjSum` loops over all atoms
    once per projection type (nproj-fold redundant work). All types can be
    accumulated in one pass.

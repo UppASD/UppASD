@@ -43,8 +43,6 @@ contains
       !
       !
       complex(dblprec), dimension(:,:,:),     allocatable :: c_kw                ! Correlation for G(k,w)
-      complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kw_proj           ! Correlation for G(k,w)
-      complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kw_projch         ! Correlation for G(k,w)
       complex(dblprec), dimension(:,:,:,:),   allocatable :: c_kw_tens           ! Correlation for G(k,w)
 
       complex(dblprec), dimension(:,:),       allocatable :: sqwintensity        ! Intensity for G(k,w)
@@ -78,30 +76,25 @@ contains
       ! Powder (|Q|-shell) average of S(q,w)
       if (powder_enabled(cc)) then
          write (filn,'(a,''qw_powder.'',a,''.out'')') trim(label),trim(simid)
-         call powder_write(cc, cc%m_kw, dc%m_kw, dyn_norm, sc_nw_print(cc%nw,cc%w), filn, cc%w, cc%nser)
+         call powder_write(cc, cc%m_kw(:,:,1:cc%nw), dc%m_kw(:,:,1:cc%nw), dyn_norm, sc_nw_print(cc%nw,cc%w), filn, cc%w, cc%nser)
       end if
 
       if(cc%do_proj=='Q'.or.cc%do_proj=='Y') then
 
-         ! Allocate arrays
-         allocate(c_kw_proj(3,nt,nt,nq,cc%nw),stat=i_stat)
-         call memocc(i_stat,product(shape(c_kw_proj))*kind(c_kw_proj),'c_kw_proj','print_gkw')
-         c_kw_proj=0.0_dblprec
-
-         call combine_corr_proj_scalar(nt, nq, 3, cc%nw, cc%nser, cc%m_kw_proj, cc%m_kw_proj, c_kw_proj)
-
-         c_kw_proj = c_kw_proj / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
+         ! One (it,jt) pair at a time
+         if (write_perq) call alloc_buf(c_buf,cc%nw)
 
          ! Write S(q,w)
          do it=1,nt
             do jt=1,nt
                if (powder_enabled(cc)) then
                   write (filn,'(a,''qw_proj_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call powder_write(cc, cc%m_kw_proj(:,it,:,:), cc%m_kw_proj(:,jt,:,:), dyn_norm, &
+                  call powder_write(cc, cc%m_kw_proj(:,it,:,1:cc%nw), cc%m_kw_proj(:,jt,:,1:cc%nw), dyn_norm, &
                      sc_nw_print(cc%nw,cc%w), filn, cc%w, cc%nser)
                end if
                if (.not.write_perq) cycle
-               c_buf = c_kw_proj(:,it,jt,:,:)
+               call combine_corr_proj_pair(nt, nq, 3, cc%nw, cc%nser, it, jt, cc%m_kw_proj, cc%m_kw_proj, c_buf)
+               c_buf = c_buf / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
                write (filn,'(a,''qw_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                call corr_write_abscorr(nq,cc%nw,3,filn,c_buf,cc%w)
                if(cc%do_sc_list=='Y') then
@@ -119,33 +112,26 @@ contains
             end do
          end do
 
-         i_all=-product(shape(c_kw_proj))*kind(c_kw_proj)
-         deallocate(c_kw_proj,stat=i_stat)
-         call memocc(i_stat,i_all,'c_kw_proj','print_gkw')
+         call free_buf(c_buf)
 
       end if
 
       if(cc%do_projch=='Q'.or.cc%do_projch=='Y') then
 
-         ! Allocate arrays
-         allocate(c_kw_projch(3,Nchmax,Nchmax,nq,cc%nw),stat=i_stat)
-         call memocc(i_stat,product(shape(c_kw_projch))*kind(c_kw_projch),'c_kw_projch','print_gkw')
-         c_kw_projch=0.0_dblprec
-
-         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%nw, dc%nser, dc%m_kw_projch, dc%m_kw_projch, c_kw_projch)
-
-         c_kw_projch = c_kw_projch / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
+         ! One (it,jt) pair at a time
+         if (write_perq) call alloc_buf(c_buf,cc%nw)
 
          ! Write S(q,w)
          do it=1,nchmax
             do jt=1,nchmax
                if (powder_enabled(cc)) then
                   write (filn,'(a,''qw_projch_powder.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
-                  call powder_write(cc, dc%m_kw_projch(:,it,:,:), dc%m_kw_projch(:,jt,:,:), dyn_norm, &
+                  call powder_write(cc, dc%m_kw_projch(:,it,:,1:cc%nw), dc%m_kw_projch(:,jt,:,1:cc%nw), dyn_norm, &
                      sc_nw_print(cc%nw,cc%w), filn, cc%w, dc%nser)
                end if
                if (.not.write_perq) cycle
-               c_buf = c_kw_projch(:,it,jt,:,:)
+               call combine_corr_proj_pair(Nchmax, nq, 3, cc%nw, dc%nser, it, jt, dc%m_kw_projch, dc%m_kw_projch, c_buf)
+               c_buf = c_buf / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
                write (filn,'(a,''qw_projch.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                call corr_write_abscorr(nq,cc%nw,3,filn,c_buf,cc%w)
                if(cc%do_sc_list=='Y') then
@@ -163,9 +149,7 @@ contains
             end do
          end do
 
-         i_all=-product(shape(c_kw_projch))*kind(c_kw_projch)
-         deallocate(c_kw_projch,stat=i_stat)
-         call memocc(i_stat,i_all,'c_kw_projch','print_gkw')
+         call free_buf(c_buf)
 
       end if
 
@@ -307,8 +291,6 @@ contains
       !
       !
       complex(dblprec), dimension(:,:,:),     allocatable :: c_kt                ! Correlation for G(k,w)
-      complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kt_proj           ! Correlation for G(k,w)
-      complex(dblprec), dimension(:,:,:,:,:), allocatable :: c_kt_projch         ! Correlation for G(k,w)
       complex(dblprec), dimension(:,:,:),     allocatable :: c_buf               ! Heap buffer for one projected pair
 
 
@@ -343,19 +325,14 @@ contains
 
       if(cc%do_proj=='T'.or.cc%do_proj=='Y') then
 
-         ! Allocate arrays
-         allocate(c_kt_proj(3,nt,nt,nq,cc%sc_max_nstep),stat=i_stat)
-         call memocc(i_stat,product(shape(c_kt_proj))*kind(c_kt_proj),'c_kt_proj','print_gkt')
-         c_kt_proj=0.0_dblprec
-
-         call combine_corr_proj_scalar(nt, nq, 3, cc%sc_max_nstep, cc%nser, cc%m_kt_proj, cc%m_kt_proj, c_kt_proj)
-
-         c_kt_proj = c_kt_proj / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
+         ! One (it,jt) pair at a time
+         call alloc_buf(c_buf,cc%sc_max_nstep)
 
          ! Write S(q,w)
          do it=1,nt
             do jt=1,nt
-               c_buf = c_kt_proj(:,it,jt,:,:)
+               call combine_corr_proj_pair(nt, nq, 3, cc%sc_max_nstep, cc%nser, it, jt, cc%m_kt_proj, cc%m_kt_proj, c_buf)
+               c_buf = c_buf / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
                write (filn,'(a,''qt_proj.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                if(cc%do_sc_complex=='Y') then
@@ -365,27 +342,20 @@ contains
             end do
          end do
 
-         i_all=-product(shape(c_kt_proj))*kind(c_kt_proj)
-         deallocate(c_kt_proj,stat=i_stat)
-         call memocc(i_stat,i_all,'c_kt_proj','print_gkt')
+         call free_buf(c_buf)
 
       end if
 
       if(cc%do_projch=='T'.or.cc%do_projch=='Y') then
 
-         ! Allocate arrays
-         allocate(c_kt_projch(3,Nchmax,Nchmax,nq,cc%sc_max_nstep),stat=i_stat)
-         call memocc(i_stat,product(shape(c_kt_projch))*kind(c_kt_projch),'c_kt_projch','print_gkt')
-         c_kt_projch=0.0_dblprec
-
-         call combine_corr_proj_scalar(Nchmax, nq, 3, cc%sc_max_nstep, dc%nser, dc%m_kt_projch, dc%m_kt_projch, c_kt_projch)
-
-         c_kt_projch = c_kt_projch / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
+         ! One (it,jt) pair at a time
+         call alloc_buf(c_buf,cc%sc_max_nstep)
 
          ! Write S(q,t)
          do it=1,nchmax
             do jt=1,nchmax
-               c_buf = c_kt_projch(:,it,jt,:,:)
+               call combine_corr_proj_pair(Nchmax, nq, 3, cc%sc_max_nstep, dc%nser, it, jt, dc%m_kt_projch, dc%m_kt_projch, c_buf)
+               c_buf = c_buf / (0.5_dblprec*(cc%sc_tidx-1)) / (0.5_dblprec*(dc%sc_tidx-1))
                write (filn,'(a,''qt_projch.'',i0,''.'',i0,''.'',a,''.out'')') trim(label),it,jt,trim(simid)
                call corr_write_abscorr(nq,cc%sc_max_nstep,3,filn,c_buf)
                if(cc%do_sc_complex=='Y') then
@@ -395,9 +365,7 @@ contains
             end do
          end do
 
-         i_all=-product(shape(c_kt_projch))*kind(c_kt_projch)
-         deallocate(c_kt_projch,stat=i_stat)
-         call memocc(i_stat,i_all,'c_kt_projch','print_gkt')
+         call free_buf(c_buf)
 
       end if
 
@@ -1274,5 +1242,26 @@ contains
    end subroutine corr_write_compcorr_list
 
 
+
+   !> (Re)allocate the (3,nq,n) buffer for one projected pair
+   subroutine alloc_buf(buf,n)
+      implicit none
+      complex(dblprec), dimension(:,:,:), allocatable, intent(inout) :: buf
+      integer, intent(in) :: n
+      integer :: i_stat
+      call free_buf(buf)
+      allocate(buf(3,nq,n),stat=i_stat)
+      call memocc(i_stat,product(shape(buf))*kind(buf),'c_buf','alloc_buf')
+   end subroutine alloc_buf
+
+   subroutine free_buf(buf)
+      implicit none
+      complex(dblprec), dimension(:,:,:), allocatable, intent(inout) :: buf
+      integer :: i_stat, i_all
+      if (.not.allocated(buf)) return
+      i_all=-product(shape(buf))*kind(buf)
+      deallocate(buf,stat=i_stat)
+      call memocc(i_stat,i_all,'c_buf','free_buf')
+   end subroutine free_buf
 
 end module Correlation_Print

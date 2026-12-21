@@ -608,7 +608,8 @@ contains
          if (ipass==1) then
             nq=iq
             if (nq==0) then
-               write(*,'(1x,a)') 'ERROR: qpoints R: no commensurate q-vectors in the requested |Q| shell'
+               write(*,'(1x,a,f10.5,a,f10.5,a,a)') 'ERROR: qpoints R: no commensurate q-vectors with ', &
+                  q_rmin,' <= |Q| <= ',q_rmax,' ',trim(q_unit_label)
                stop
             end if
             allocate(q(3,nq),stat=i_stat)
@@ -800,8 +801,9 @@ contains
          if (cnt(ib)>0) write(ofileno,'(f12.6,2i10)') ib*dqbin,cnt(ib),cntkept(ib)
       end do
       close(ofileno)
-      write(*,'(1x,a,i8,a,i10,a,i10,a)') 'sc_powder_nmax ',sc_powder_nmax,': kept ',nnew,' of ',nq, &
-         ' q-points (see qshells.out)'
+      write(*,'(1x,a,i8,a,i6,a)') 'sc_powder_nmax ',sc_powder_nmax,' per |Q| bin (',count(cnt>sc_powder_nmax), &
+         ' bins capped)'
+      write(*,'(1x,a,i10,a,i10,a)') 'Listed q-points kept: ',nnew,' of ',nq,' (see qshells.out)'
       write(*,'(1x,a,i10,a,i10)') 'Full-sphere q-vectors kept: ',sum(cntkept),' of ',sum(cnt)
       nq=nnew
 

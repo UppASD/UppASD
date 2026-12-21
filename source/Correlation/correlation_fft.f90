@@ -17,7 +17,7 @@ module Correlation_fft
 
    private
 
-   public :: fft_time_transform
+   public :: fft_time_transform, fft_time_transform_inplace
 
    !> Precomputed data for a backward DFT of length n
    type fft_plan_t
@@ -67,6 +67,47 @@ contains
       end do
       !$omp end parallel do
    end subroutine fft_time_transform
+
+   !---------------------------------------------------------------------------------
+   !> @brief In-place variant (nw <= nt): the transform of a(e,1:nt) is stored in
+   !> a(e,1:nw); a(e,nw+1:nt) is zeroed
+   !---------------------------------------------------------------------------------
+   subroutine fft_time_transform_inplace(nelem, nw, nt, win, a)
+      implicit none
+      integer, intent(in) :: nelem, nw, nt
+      real(dblprec), dimension(nt), intent(in) :: win
+      complex(dblprec), dimension(nelem,nt), intent(inout) :: a
+
+      integer, parameter :: nb = 16
+      integer :: e0, ne, k, t, r
+      type(fft_plan_t) :: plan
+      complex(dblprec), dimension(:,:), allocatable :: buf
+
+      call plan_setup(plan, nw)
+
+      !$omp parallel do default(shared) private(e0,ne,k,t,r,buf) schedule(dynamic)
+      do e0=1,nelem,nb
+         ne = min(nb, nelem-e0+1)
+         allocate(buf(nw,ne))
+         buf = (0.0_dblprec,0.0_dblprec)
+         ! Fold the windowed series modulo nw, as fft_time_transform
+         do t=1,nt
+            r = mod(t-1,nw)+1
+            do k=1,ne
+               buf(r,k) = buf(r,k) + win(t)*a(e0+k-1,t)
+            end do
+         end do
+         do k=1,ne
+            call fft_backward(plan, buf(:,k))
+         end do
+         do r=1,nw
+            a(e0:e0+ne-1,r) = buf(r,1:ne)
+         end do
+         a(e0:e0+ne-1,nw+1:nt) = (0.0_dblprec,0.0_dblprec)
+         deallocate(buf)
+      end do
+      !$omp end parallel do
+   end subroutine fft_time_transform_inplace
 
    !---------------------------------------------------------------------------------
    !> @brief Prepare a backward DFT of length n
