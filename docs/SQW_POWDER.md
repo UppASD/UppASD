@@ -341,6 +341,12 @@ is h/(ΔE·Δt), whatever the split between `sc_step` and `sc_nstep`. Match ΔE 
 the instrument (a few times finer than its resolution) and use the largest
 stable time step.
 
+`tools/plot_powder.py` plots a single powder file the same way: the |Q| = 0
+Bragg bin dropped, E < 1.5·ΔE masked (Hann leakage of the elastic line), a
+square-root colour scale capped at the 99.5th percentile of the remaining
+intensity, optional Gaussian smoothing (`--eres`, `--qres`, FWHM), detailed
+balance (`--temp`) and per-atom per-meV units (`--natom`).
+
 ### Projection groups (metatype 3)
 
 `do_sc_proj` projects on metatypes. `metatype 0` (default) uses the atom types
