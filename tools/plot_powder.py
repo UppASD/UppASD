@@ -3,7 +3,9 @@
 
 Defaults that keep the Bragg/elastic contrast from swamping the map:
   * the |Q| = 0 bin (the ferromagnetic Bragg peak, behind the beam stop in any
-    experiment) is dropped (--qmin),
+    experiment) is dropped and the map starts at the first filled bin (--qmin);
+    bins without q-vectors (below the mesh spacing) and masked cells are drawn
+    in the zero colour (--show-empty draws them white),
   * E < 1.5 dE is masked: the Hann window spreads an elastic signal over the
     E = 0 and E = dE bins (--emask, 0 to keep everything),
   * square-root colour scale whose maximum is a high percentile of the
@@ -77,6 +79,7 @@ def main():
     ap.add_argument('--pct', type=float, default=99.5, help='colour maximum = this percentile of the shown data')
     ap.add_argument('--vmax', type=float, default=None, help='explicit colour maximum')
     ap.add_argument('--cmap', default='viridis')
+    ap.add_argument('--show-empty', action='store_true', help='draw empty bins and masked cells white')
     ap.add_argument('--title', default=None)
     ap.add_argument('--out', default=None, help='output image (default: show)')
     args = ap.parse_args()
@@ -93,7 +96,11 @@ def main():
     s = smooth(s, args.eres, de, 1)
     s = smooth(s, args.qres, q[1] - q[0] if len(q) > 1 else 1.0, 0)
 
-    qmin = args.qmin if args.qmin is not None else 0.5 * (q[1] - q[0]) if len(q) > 1 else 0.0
+    if args.qmin is not None:
+        qmin = args.qmin
+    else:
+        filled = q[(q > 1e-12) & np.isfinite(s).any(axis=1)]
+        qmin = filled[0] if len(filled) else 0.0
     selq = (q >= qmin) & (q <= (args.qmax if args.qmax is not None else np.inf))
     sele = e <= (args.emax if args.emax is not None else np.inf)
     q, e, s = q[selq], e[sele], s[np.ix_(selq, sele)]
@@ -109,8 +116,11 @@ def main():
     shown = s[np.isfinite(s) & (s > 0)]
     vmax = args.vmax if args.vmax is not None else np.percentile(shown, args.pct)
     norm = LogNorm(vmax * 1e-3, vmax) if args.log else PowerNorm(args.gamma, vmin=0.0, vmax=vmax)
+    cmap = plt.get_cmap(args.cmap).copy()
+    if not args.show_empty:
+        cmap.set_bad(cmap(0.0))
     fig, ax = plt.subplots(figsize=(6, 4))
-    m = ax.pcolormesh(q, e, np.clip(s, 0, None).T, shading='nearest', cmap=args.cmap, norm=norm)
+    m = ax.pcolormesh(q, e, np.clip(s, 0, None).T, shading='nearest', cmap=cmap, norm=norm)
     fig.colorbar(m, ax=ax, label=unit + (' (log)' if args.log else f' (power {args.gamma:g})'))
     ax.set_xlabel(r'$|Q|$ ($\AA^{-1}$)')
     ax.set_ylabel('E (meV)')
