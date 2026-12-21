@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            cmake gfortran make libopenblas-dev liblapack-dev libfftw3-dev
+            cmake gfortran make pkg-config libopenblas-dev liblapack-dev libfftw3-dev
 
       - name: Verify tracked clean checkout
         run: |
@@ -53,4 +53,7 @@ jobs:
           CLEAN_BUILD_DIR: ${{ runner.temp }}/uppasd-clean-cpu-${{ github.sha }}
         run: |
           ctest --test-dir "$CLEAN_BUILD_DIR" --output-on-failure \
-            -R '^(cpu-ham-|dmi-dimer-energy$|block-topology$|dipole-open-|dipole-ewald-)'
+            -R '^(blas-lapack-numerics$|cpu-ham-|dmi-dimer-energy$|block-topology$|dipole-open-|dipole-ewald-)'
+
+      - name: BLAS/LAPACK, FFTW and compiler discovery regression
+        run: tests/cmake/run_numlib_discovery_tests.sh "$RUNNER_TEMP/numlib-tests"

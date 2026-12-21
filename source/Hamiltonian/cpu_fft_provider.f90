@@ -23,6 +23,10 @@ module CPUFFTProvider
 
    logical :: thread_configuration_read=.false.
    integer :: configured_threads=1
+   ! Set when UPPASD_FFT_THREADS asked for threads that cannot be provided.  The provider
+   ! never does I/O itself: its query functions are called from inside caller write
+   ! statements, and a nested write deadlocks libgfortran's I/O lock.
+   character(len=128) :: thread_note=''
 
    public :: cpu_fft_plan_many_r2c
    public :: cpu_fft_plan_many_c2r
@@ -31,6 +35,7 @@ module CPUFFTProvider
    public :: cpu_fft_plan_destroy
    public :: cpu_fft_provider_name
    public :: cpu_fft_provider_threads
+   public :: cpu_fft_provider_thread_note
 
 contains
 
@@ -45,6 +50,15 @@ contains
       call configure_fft_threads()
       cpu_fft_provider_threads=configured_threads
    end function cpu_fft_provider_threads
+
+
+   ! Non-empty when a requested FFT thread count could not be honoured.
+   function cpu_fft_provider_thread_note() result(note)
+      character(len=128) :: note
+
+      call configure_fft_threads()
+      note=thread_note
+   end function cpu_fft_provider_thread_note
 
    logical function cpu_fft_plan_many_r2c(plan,n1,n2,n3,howmany,real_data,complex_data)
       type(cpu_fft_plan_t), intent(inout) :: plan
@@ -139,11 +153,14 @@ contains
       if (init_status /= 0_C_INT) then
          call fftw_plan_with_nthreads(int(configured_threads,C_INT))
       else
+         if (configured_threads > 1) thread_note='UPPASD_FFT_THREADS ignored: fftw_init_threads failed'
          configured_threads=1
       endif
 #else
       ! A serial-only FFTW installation is still a valid provider. Keeping
       ! the reported count at one makes the thread ownership explicit.
+      if (configured_threads > 1) thread_note= &
+         'UPPASD_FFT_THREADS ignored: this build has no threaded FFTW library (libfftw3_threads/libfftw3_omp)'
       configured_threads=1
 #endif
       thread_configuration_read=.true.

@@ -45,6 +45,9 @@ Quick-start alternative (using cmake):
 cmake -S . -B build   
 cmake --build build
 ```
+BLAS/LAPACK, FFTW and compilers from loaded environment modules are picked up automatically;
+see [docs/BUILDING.md](docs/BUILDING.md) for the discovery rules, explicit overrides (`BLA_VENDOR`,
+`USE_MKL`, pkg-config) and troubleshooting, and [docs/BUILDING_GPU.md](docs/BUILDING_GPU.md) for CUDA/HIP.
 
 ---
 The binary is compiled to the `./bin/` directory. 

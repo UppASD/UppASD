@@ -24,6 +24,22 @@ set(CMAKE_CUDA_STANDARD_REQUIRED TRUE)
 set(CMAKE_HIP_STANDARD_REQUIRED TRUE)
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
 
+##############################################################################################
+# UppASD's own CMake modules.  Prepend rather than overwrite, so that module paths supplied
+# by the user, a toolchain file or an HPC environment (CMAKE_MODULE_PATH) keep working.
+# UPPASD_CMAKE_DIR is used for everything that must come from *this* directory.
+##############################################################################################
+set(UPPASD_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+list(FIND CMAKE_MODULE_PATH "${UPPASD_CMAKE_DIR}" _uppasd_mp_index)
+if(_uppasd_mp_index LESS 0)
+   list(INSERT CMAKE_MODULE_PATH 0 "${UPPASD_CMAKE_DIR}")
+endif()
+unset(_uppasd_mp_index)
+
+# Honour compilers provided by loaded environment modules (see the file for the details).
+include(${UPPASD_CMAKE_DIR}/UppASDToolchain.cmake)
+uppasd_toolchain_defaults()
+
 PROJECT(UppASD Fortran)
 # Set the project version
 SET(VERSION 5.1.0)
@@ -34,19 +50,14 @@ SET(CMAKE_CXX_STANDARD 20)
 # Check OS and compiler status
 ##############################################################################################
 message(STATUS "Operating system= ${CMAKE_SYSTEM_NAME}")
-include(CMakeDetermineFortranCompiler)
-message(STATUS "CMAKE_Fortran_COMPILER_ID ${CMAKE_Fortran_COMPILER_ID} ${CMAKE_Fortran_COMPILER}.")
-include(CMakeDetermineCCompiler)
-message(STATUS "CMAKE_C_COMPILER_ID ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER}.")
+# project() has enabled Fortran; enable_language() does the same for C.  (Pulling in the
+# internal CMakeDetermine*Compiler modules by hand is unnecessary and is not supported.)
 enable_language(C)
+message(STATUS "CMAKE_Fortran_COMPILER_ID ${CMAKE_Fortran_COMPILER_ID} ${CMAKE_Fortran_COMPILER}.")
+message(STATUS "CMAKE_C_COMPILER_ID ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER}.")
+uppasd_report_toolchain()
 ##############################################################################################
 
-
-##############################################################################################
-# Add our local modlues to the module path
-##############################################################################################
-SET(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/")
-##############################################################################################
 
 ##############################################################################################
 # Create lib directory if missing
@@ -259,7 +270,9 @@ target_include_directories(${UppASD_EXE} PRIVATE "${MOD}")
 
 
 ##############################################################################################
-include(${CMAKE_MODULE_PATH}/FindFFTW.cmake)
+# Standard package discovery: FindFFTW.cmake lives in UPPASD_CMAKE_DIR, which is on
+# CMAKE_MODULE_PATH.  It also understands FFTW_ROOT / FFTWDIR / EBROOTFFTW & co.
+find_package(FFTW QUIET)
 if (FFTW_FOUND)
    message(STATUS "FFTW found ${FFTW_FOUND} ${FFTW_INCLUDES} ${FFTW_INCLUDE_DIR}")
 else (FFTW_FOUND)
@@ -317,6 +330,11 @@ OPTION(BUILD_PYTHON "Build Python interface"  OFF)
 
 if(USE_FFTW AND FFTW_THREADS_LIB)
    target_compile_definitions(${UppASD_LIB} PRIVATE UPPASD_FFTW_THREADS)
+   message(STATUS "FFTW threaded library: ${FFTW_THREADS_LIB} (UPPASD_FFT_THREADS enabled)")
+elseif(USE_FFTW)
+   message(WARNING "No threaded FFTW library (libfftw3_threads / libfftw3_omp) was found: the CPU "
+      "convolution backend will run its FFTs on ONE thread and UPPASD_FFT_THREADS is ignored.  "
+      "Point FFTW_ROOT (or the FFTW module's prefix) at an FFTW built with --enable-threads/--enable-openmp.")
 endif()
 
 ##############################################################################################
@@ -337,7 +355,7 @@ CMAKE_DEPENDENT_OPTION(RUN_CUDA_TESTS "Run cuda-test"  ON "BUILD_TESTING;USE_CUD
 ##############################################################################################
 # Determine and set compiler-dependent flags
 ##############################################################################################
-INCLUDE(${CMAKE_MODULE_PATH}/SetFortranFlags.cmake) 
+INCLUDE(${UPPASD_CMAKE_DIR}/SetFortranFlags.cmake)
 ##############################################################################################
 
 ##############################################################################################
@@ -363,7 +381,7 @@ ENDIF(USE_OPENMP)
 # Build LaTeX manual (and extra notes if requested)
 ##############################################################################################
 if(BUILD_MANUAL)
-   include(${CMAKE_MODULE_PATH}/UseLATEX.cmake)
+   include(${UPPASD_CMAKE_DIR}/UseLATEX.cmake)
    add_subdirectory(docs/Manual)
    if(BUILD_GNEB_DOCS)
       add_subdirectory(docs/GNEB)
@@ -405,39 +423,13 @@ endif()
 
 
 ##############################################################################################
-# Select exactly one linear algebra provider.  The LP64 interface matches
-# UppASD's default Fortran INTEGER kind on every supported compiler.
+# Select exactly one linear algebra provider (host BLAS/LAPACK; independent of the GPU
+# backend).  The logic lives in cmake/UppASDNumericalLibraries.cmake: it honours an explicit
+# BLA_VENDOR / USE_MKL / BLAS_LIBRARIES request, picks up OpenBLAS advertised by environment
+# modules, uses LP64 only, and validates the result by linking and running a numerical
+# BLAS/LAPACK test.  It defines the INTERFACE target `uppasd_linalg`.
 ##############################################################################################
-set(UPPASD_LINALG_LIBRARIES)
-if(USE_MKL)
-   if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
-      set(_uppasd_mkl_interface gf_lp64)
-   else()
-      set(_uppasd_mkl_interface intel_lp64)
-   endif()
-   # Let UppASD own OpenMP parallelism.  This avoids loading a second
-   # libiomp5 from an MKL installation that differs from the compiler's
-   # oneAPI release.  Advanced users can select intel_thread explicitly.
-   set(UPPASD_MKL_THREADING "sequential" CACHE STRING
-       "MKL threading layer (sequential, intel_thread, or gnu_thread)")
-   set_property(CACHE UPPASD_MKL_THREADING PROPERTY STRINGS sequential intel_thread gnu_thread)
-   set(MKL_THREADING "${UPPASD_MKL_THREADING}" CACHE STRING "MKL threading layer" FORCE)
-   set(MKL_INTERFACE_FULL "${_uppasd_mkl_interface}" CACHE STRING "MKL Fortran interface" FORCE)
-   find_package(MKL CONFIG REQUIRED)
-   if(NOT TARGET MKL::MKL)
-      message(FATAL_ERROR "USE_MKL=ON requires the MKL::MKL imported target")
-   endif()
-   list(APPEND UPPASD_LINALG_LIBRARIES MKL::MKL)
-   message(STATUS "Linear algebra provider: Intel MKL (${MKL_INTERFACE_FULL})")
-else()
-   if(NOT DEFINED BLA_VENDOR OR BLA_VENDOR STREQUAL "")
-      set(BLA_VENDOR Generic CACHE STRING "BLAS/LAPACK implementation when USE_MKL=OFF")
-   endif()
-   find_package(BLAS REQUIRED)
-   find_package(LAPACK REQUIRED)
-   list(APPEND UPPASD_LINALG_LIBRARIES ${BLAS_LIBRARIES} ${LAPACK_LIBRARIES})
-   message(STATUS "Linear algebra provider: ${BLA_VENDOR}")
-endif()
+include(${UPPASD_CMAKE_DIR}/UppASDNumericalLibraries.cmake)
 ##############################################################################################
 
 
@@ -457,7 +449,7 @@ ENDIF()
 ##############################################################################################
 # Extract git-stamp
 ##############################################################################################
-INCLUDE(${CMAKE_MODULE_PATH}/git-watcher.cmake)
+INCLUDE(${UPPASD_CMAKE_DIR}/git-watcher.cmake)
 ##############################################################################################
 
 ##############################################################################################
@@ -518,6 +510,13 @@ if (USE_CUDA)
        message(STATUS "Added CUDA CCCL include dir: ${CUDAToolkit_TARGET_DIR}/include/cccl")
    endif()
 elseif(USE_HIP)
+   # Native HIP language support (enable_language(HIP), CMAKE_HIP_*) arrived in CMake 3.21.
+   # The global minimum stays 3.13 so CPU-only builds keep working on older CMake.
+   if(CMAKE_VERSION VERSION_LESS "3.21")
+      message(FATAL_ERROR
+         "UPPASD_GPU_BACKEND=HIP needs CMake >= 3.21 (found ${CMAKE_VERSION}); "
+         "CPU-only builds only need CMake >= 3.13.")
+   endif()
    find_package(HIP REQUIRED)
    target_compile_definitions(${UppASD_LIB} PRIVATE HIP_V)
    if(ON_LUMI)
@@ -645,7 +644,6 @@ elseif(USE_FFTW)
    target_sources(${UppASD_LIB} PRIVATE ${SRC}/Hamiltonian/fftdipole_fftw.f90)
    add_compile_definitions(USE_FFTW)
    message(STATUS "FFT-> ${USE_FFTW} ")
-   #include(${CMAKE_MODULE_PATH}/FindFFTW.cmake)
    include_directories(${FFTW_INCLUDE_DIR})
    include_directories(${FFTW_INCLUDES})
    message(STATUS "FFTW: -I${FFTW_INCLUDES}  -L${FFTW_LIBRARIES} ${FFTW_LIB}")
@@ -828,6 +826,8 @@ TARGET_LINK_LIBRARIES(${UppASD_EXE} PRIVATE
    )
 
 
+uppasd_print_numerical_summary()
+
 ##############################################################################################
 # Tell where to install this executable
 ##############################################################################################
@@ -906,6 +906,16 @@ if(BUILD_TESTING)
    set_target_properties(block_topology_tests PROPERTIES
       Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/block_topology_tests)
    add_test(NAME block-topology COMMAND block_topology_tests)
+
+   # Host BLAS/LAPACK acceptance test: the routines UppASD calls (xGEMM, xGESV, xSYEV, xGEEV,
+   # xHEEV, xPOTRF) through whichever provider was resolved above, checked against analytic
+   # results.  The same program qualifies candidate libraries at configure time.
+   add_executable(blas_lapack_numerics_tests tests/numerics/blas_lapack_check.f90)
+   set_target_properties(blas_lapack_numerics_tests PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules/blas_lapack_numerics_tests)
+   target_link_libraries(blas_lapack_numerics_tests PRIVATE ${UPPASD_LINALG_LIBRARIES})
+   add_test(NAME blas-lapack-numerics COMMAND blas_lapack_numerics_tests)
+   set_tests_properties(blas-lapack-numerics PROPERTIES PASS_REGULAR_EXPRESSION "BLAS_LAPACK_CHECK PASS")
 
    # Analytic directed-pair DMI convention oracle across the independent CPU
    # field and energy entry points.
