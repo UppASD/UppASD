@@ -26,6 +26,10 @@ module AutoCorrelation
    !Derived (ac_logsamp=Y): sorted, unique steps at which the autocorrelation is sampled,
    !expressed in the same convention as spinwaitt, i.e. sampled when mstep-1 == ac_tsamp(i)
    integer :: ac_nsamp
+   !Set by the GPU driver (chelper) when the autocorrelation is sampled and written by the
+   !GPU measurement code; the Fortran side must then neither sample nor print it, since the
+   !host copies of the moments are stale and both would write autocorr.simid.out
+   logical :: ac_on_device = .false.
    integer, dimension(:), allocatable :: ac_tsamp
    !From simulation
    integer :: n0spinwait

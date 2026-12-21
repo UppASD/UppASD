@@ -76,6 +76,16 @@ module Chelper
          integer(c_int), intent(inout) :: atype(*)
          integer(c_int), intent(inout) :: achtype(*)
       end subroutine FortranData_setCorrelations
+
+      !> Log-spaced autocorrelation lags (ac_logsamp=Y): the sorted sampling steps
+      !> ac_tsamp(1:ac_nsamp), built on the Fortran side in setup_ac_logsamp
+      subroutine FortranData_setAutocorrLog(ac_logsamp, ac_nsamp, ac_tsamp) &
+            bind(C, name="fortrandata_setautocorrlog_")
+         import :: c_char, c_int
+         character(kind=c_char) :: ac_logsamp
+         integer(c_int)         :: ac_nsamp
+         integer(c_int)         :: ac_tsamp(*)
+      end subroutine FortranData_setAutocorrLog
    end interface
 
 
@@ -325,6 +335,7 @@ contains
       type(corr_t), intent(inout) :: cc !< Derived type for correlation data
       real(dblprec), dimension(3,Natom, Mensemble), intent(inout) :: btorque !< Field from (m x dm/dr)
       integer :: zeroflag = 0
+      integer(c_int), dimension(1), save :: ac_tsamp_dummy = 0 !< Passed when ac_tsamp is not allocated
       
       !!!TODO: replace those with actual variables 
       !integer :: ene_step = 10
@@ -439,6 +450,19 @@ contains
            spinwaitt, spinwait, &
            indxb_ac, autocorr_buff, &
            achem_ch, asite_ch) !TODO: get rd of those once printed on CPU
+
+      ! With GPU measurements (GpuMeasurement) the autocorrelation is sampled and written
+      ! on the GPU side only; keep the Fortran side from also writing autocorr.simid.out
+      ac_on_device = (do_gpu_measurements=='Y')
+
+      ! Sampling steps for log-spaced autocorrelation lags. ac_tsamp is allocated in
+      ! allocate_autocorr, i.e. only in the measurement phase and only if ac_logsamp=Y
+      if (allocated(ac_tsamp)) then
+         call FortranData_setAutocorrLog(ac_logsamp, ac_nsamp, ac_tsamp)
+      else
+         ac_nsamp = 0
+         call FortranData_setAutocorrLog(ac_logsamp, ac_nsamp, ac_tsamp_dummy)
+      end if
 
       call FortranData_setCorrelations(q, r_mid, coord, cc%w, cc%m_k, cc%m_kw, cc%m_kt, cc%deltat_corr, &
           cc%scstep_arr, cc%sc_nsamp, cc%sc_tidx, atype_meta, achtype, cc%m_k_proj, cc%m_k_projch, &

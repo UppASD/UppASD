@@ -19,6 +19,7 @@
 #include "cpuRestMeasurement.hpp"
 #include "autocorrelation_kernels.hpp"
 #include <cmath>
+#include <vector>
 
 
 class GpuMeasurement : public Measurable
@@ -53,6 +54,7 @@ private:
     static dim3 skyrmionKernelNumBlocks(SkyrmionMethod method, uint N, uint M, uint nsimp, uint kernel_threads);
 
     void measureAutocorrelation(size_t mstep);
+    bool acLogSampleNow(int linearStep) const;
     void release();
     MeasurementQueue& mqueue;
     CpuRestMeasurement cpuMeas;
@@ -236,6 +238,8 @@ private:
     const unsigned int ac_step;
     const unsigned int nspinwait;
     const unsigned int n0spinwait;
+    const bool ac_logsamp;             // Log-spaced lags t-t_w per waiting time (input ac_logsamp)
+    std::vector<int> ac_tsamp;         // Host copy of the sorted sampling steps (Fortran ac_tsamp)
     unsigned int sw_threads;
     unsigned int sw_tasks;
     unsigned int sw_blocks;

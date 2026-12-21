@@ -4,6 +4,7 @@
 #include <fstream>
 #include <ios>
 #include <iomanip>
+#include <sstream>
 #include <string>
 #include <typeindex>
 #include <unordered_map>
@@ -97,8 +98,13 @@ void MeasurementWriter::initFile(std::ofstream& out) const
 
     out << std::setfill(' ') << std::right;
 
-    MeasurementTraits<T>::write_header(out, colWidth, do_jtensor);
-    out << '\n';
+    // Write the header line only if there is one (e.g. autocorr has none, and
+    // an unconditional newline would leave an empty first line in the file)
+    std::ostringstream header;
+    header << std::setfill(' ') << std::right;
+    MeasurementTraits<T>::write_header(header, colWidth, do_jtensor);
+    if (!header.str().empty())
+        out << header.str() << '\n';
 
     out << std::scientific << std::uppercase << std::setprecision(fp_precision);
 }

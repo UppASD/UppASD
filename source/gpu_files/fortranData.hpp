@@ -205,6 +205,9 @@ public:
    static unsigned int* ac_step;
    static unsigned int* ac_buff;
    static unsigned int* nspinwait;
+   static char* ac_logsamp;          // Log-spaced lags t-t_w for autocorrelation (Y/N)
+   static int* ac_nsamp;             // Number of entries in ac_tsamp
+   static int* ac_tsamp;             // Sorted steps at which to sample (sampled when mstep-1 == ac_tsamp[i])
 
    static unsigned int* do_ralloy;
 
@@ -253,6 +256,8 @@ public:
                                        unsigned int* p_spinwaitt, real* p_spinwait, real* p_indxb_ac, real* p_autocorr_buff,
                                        int* p_achem_ch, int* p_asite_ch);
    
+   static void setAutocorrLogPointers(char* p_ac_logsamp, int* p_ac_nsamp, int* p_ac_tsamp);
+
    static void setCorrelationPointers(real* p_q, real* p_r_mid, real* p_coord, real* p_w, void* p_m_k, 
                                        void* p_m_kw, void* p_m_kt, real* p_deltat_corr, real* p_scstep_arr, 
                                        int* p_sc_nsamp, int* p_sc_tidx, int* p_atype, int* p_achtype, void* p_m_k_proj, 

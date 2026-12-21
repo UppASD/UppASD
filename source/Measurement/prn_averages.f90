@@ -159,7 +159,7 @@ contains
          endif
       endif
 
-      if (do_autocorr=='Y') then
+      if (do_autocorr=='Y' .and. .not.ac_on_device) then
          if (ac_sample_now(mstep,sstep)) then
             call buffer_autocorr(Natom,Mensemble,do_autocorr,mstep,nspinwait,spinwait,emom,&
                emomM,bcount_ac,delta_t,real_time_measure)
@@ -238,7 +238,7 @@ contains
          ! Reset statistics buffer
          bcount_avrg=1
       endif
-      if (do_autocorr=='Y') then
+      if (do_autocorr=='Y' .and. .not.ac_on_device) then
          ! bcount_ac points to the next free slot: print only the filled ones
          bcount_ac=bcount_ac-1
          call prn_autocorr(Natom, simid, do_autocorr, nspinwait, real_time_measure)

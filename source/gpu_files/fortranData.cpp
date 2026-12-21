@@ -155,6 +155,9 @@ unsigned int* FortranData::skyno_buff;
 unsigned int* FortranData::ac_step;
 unsigned int* FortranData::ac_buff;
 unsigned int* FortranData::nspinwait;
+char* FortranData::ac_logsamp = nullptr;
+int* FortranData::ac_nsamp = nullptr;
+int* FortranData::ac_tsamp = nullptr;
 
 void FortranData::setFlagPointers(unsigned int* p_do_dm, unsigned int* p_do_jtensor, unsigned int* p_do_anisotropy,
                                   char* p_do_avrg, char* p_do_proj_avrg, char* p_do_projch_avrg, char* p_do_cumu, char* p_do_cumu_proj,
@@ -335,6 +338,12 @@ void FortranData::setMeasurablePointers(real* p_mavg_buff, real* p_mavg2_buff, r
 
 }
 
+void FortranData::setAutocorrLogPointers(char* p_ac_logsamp, int* p_ac_nsamp, int* p_ac_tsamp){
+   ac_logsamp = p_ac_logsamp;
+   ac_nsamp = p_ac_nsamp;
+   ac_tsamp = p_ac_tsamp;
+}
+
 void FortranData::setCorrelationPointers(real* p_q, real* p_r_mid, real* p_coord, real* p_w,  void* p_m_k, 
                                         void* p_m_kw, void* p_m_kt, real* p_deltat_corr, real* p_scstep_arr,
                                         int* p_sc_nsamp, int* p_sc_tidx, int* p_atype, int* p_achtype, void* p_m_k_proj, 
@@ -423,6 +432,10 @@ extern "C" void fortrandata_setlattice_(real* p_beff, real* p_b2eff, real* p_emo
    real* p_mmom, real* p_mmom0, real* p_mmom2, real* p_mmomi, real* p_dxyz_vec, int* p_dxyz_atom, int* p_dxyz_list) {
 FortranData::setLatticePointers(
    p_beff, p_b2eff, p_emomM, p_emom, p_emom2, p_mmom, p_mmom0, p_mmom2, p_mmomi, p_dxyz_vec, p_dxyz_atom, p_dxyz_list);
+}
+
+extern "C" void fortrandata_setautocorrlog_(char* p_ac_logsamp, int* p_ac_nsamp, int* p_ac_tsamp) {
+   FortranData::setAutocorrLogPointers(p_ac_logsamp, p_ac_nsamp, p_ac_tsamp);
 }
 
 extern "C" void fortrandata_setmeasurables_(real* p_mavg_buff, real* p_mavg2_buff, real* p_mavg4_buff,

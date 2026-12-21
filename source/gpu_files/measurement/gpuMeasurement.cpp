@@ -1,4 +1,5 @@
 #include "gpuMeasurement.hpp"
+#include <algorithm>
 #include "c_helper.h"
 #include "stopwatchPool.hpp"
 #include "gpuParallelizationHelper.hpp"
@@ -59,6 +60,7 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
 , n0spinwait(0)
 , ac_buff(*FortranData::ac_buff)
 , ac_step(*FortranData::ac_step)
+, ac_logsamp(FortranData::ac_logsamp != nullptr && *FortranData::ac_logsamp == 'Y')
 , sw_next(0)
 , ac_maxThreads(256)
 , ac_maxBlocks(1024)
@@ -350,6 +352,16 @@ GpuMeasurement::GpuMeasurement(const deviceLattice& gpuLattice,
         
         indxb_ac.AllocateHost(ac_buff);
         indxb_ac.zeros();
+
+        // Log-spaced lags: the sampling steps are built once on the Fortran side
+        // (setup_ac_logsamp) and copied here, so CPU and GPU sample identically
+        if (ac_logsamp)
+        {
+            const int nsamp = (FortranData::ac_nsamp != nullptr) ? *FortranData::ac_nsamp : 0;
+            if (nsamp > 0 && FortranData::ac_tsamp != nullptr)
+                ac_tsamp.assign(FortranData::ac_tsamp, FortranData::ac_tsamp + nsamp);
+            std::printf(" Autocorrelation sampled at %zu log-spaced steps (ac_logsamp=Y)\n", ac_tsamp.size());
+        }
     }
 
 
@@ -490,7 +502,11 @@ void GpuMeasurement::measure(std::size_t mstep){
     const bool avrg = validSstep && timeToMeasure(MeasurementType::AverageMagnetization, sstep);
     const bool cumu = validSstep && timeToMeasure(MeasurementType::BinderCumulant, sstep);
     const bool energy = timeToMeasure(MeasurementType::Energy, linearStep);
-    const bool autocorr = validSstep && timeToMeasure(MeasurementType::Autocorrelation, sstep);
+    // With ac_logsamp the autocorrelation follows its own grid in the linear step,
+    // independently of logsamp
+    const bool autocorr = ac_logsamp
+        ? (do_autocorr && acLogSampleNow(linearStep))
+        : (validSstep && timeToMeasure(MeasurementType::Autocorrelation, sstep));
 
     if (avrg || cumu)
     {
@@ -790,6 +806,13 @@ void GpuMeasurement::measureAutocorrelation(std::size_t mstep)
    
 }
    
+// ac_logsamp=Y: sample when mstep-1 (= linearStep) is one of the steps t_w + tau,
+// matching ac_sample_now in Correlation/autocorrelation.f90
+bool GpuMeasurement::acLogSampleNow(int linearStep) const
+{
+    return std::binary_search(ac_tsamp.begin(), ac_tsamp.end(), linearStep);
+}
+
 void GpuMeasurement::updateAC(std::size_t mstep)
 {
  
